@@ -41,6 +41,13 @@ const showAllCheck = document.querySelector('#show-all');
 const saveButton = document.querySelector('#save-analysis');
 const analysisInput = document.querySelector('#analysis-input');
 const saveInfo = document.querySelector('#save-info');
+const emptyInfo = document.querySelector('#empty-info');
+const dropOverlay = document.querySelector('#drop-overlay');
+
+// Mensagem para quando o navegador não toca o vídeo (comum com HEVC no PC).
+const VIDEO_ERROR_HELP =
+  'Vídeos HEVC (.mov do iPhone, .mp4 da Samsung) nem sempre tocam no PC. ' +
+  'Use o Chrome atualizado; no Edge, instale as "Extensões de vídeo HEVC" da Microsoft Store.';
 
 // requestVideoFrameCallback avisa exatamente qual quadro está na tela.
 // Existe no Chrome (Android e PC) e no Safari 15.4 ou mais novo.
@@ -54,6 +61,7 @@ const state = {
   objectUrl: null, // endereço local do arquivo aberto
   listeningFrames: false, // já pedimos ao navegador para avisar a cada quadro?
   file: null, // arquivo de vídeo aberto (nome e tamanho identificam a análise)
+  pendingAnalysis: null, // análise aberta antes do vídeo (no PC, o professor pode arrastar os dois)
 };
 
 // Dicas que aparecem embaixo da barra de ferramentas.
@@ -208,6 +216,8 @@ async function openFile(file) {
     video.onloadeddata = resolve;
     video.onerror = () => reject(new Error('O navegador não conseguiu abrir este vídeo.'));
   });
+  // Alguns navegadores abrem o arquivo, mas só o áudio: sem largura, não há imagem.
+  if (!video.videoWidth) throw new Error('O navegador abriu o arquivo, mas não consegue mostrar a imagem deste vídeo.');
 
   state.fileFrameDuration = await measureFrameDuration();
   state.frameCount = totalFrames(video.duration, state.fileFrameDuration);
@@ -219,9 +229,15 @@ async function openFile(file) {
     `${fileFps.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} fps no arquivo · ` +
     `${state.frameCount} quadros`;
 
-  // Se este vídeo já foi analisado neste aparelho, recupera os desenhos.
+  // Se uma análise foi aberta antes do vídeo, usa ela.
+  // Senão, se este vídeo já foi analisado neste aparelho, recupera os desenhos.
   const saved = localStorage.getItem(storageKey(file.name, file.size));
-  if (saved) {
+  if (state.pendingAnalysis) {
+    applyAnalysis(state.pendingAnalysis);
+    autosave();
+    saveInfo.textContent = analysisMatchMessage(state.pendingAnalysis);
+    state.pendingAnalysis = null;
+  } else if (saved) {
     try {
       applyAnalysis(parseAnalysis(saved));
       saveInfo.textContent = 'Análise anterior deste vídeo recuperada.';
@@ -242,12 +258,22 @@ async function openFile(file) {
 }
 
 // --- Eventos ---
+// Abre um vídeo e mostra o erro de forma clara se não der.
+async function openVideoFile(file) {
+  try {
+    await openFile(file);
+  } catch (error) {
+    state.file = null;
+    player.hidden = true;
+    emptyState.hidden = false;
+    emptyInfo.textContent = `${error.message} ${VIDEO_ERROR_HELP}`;
+  }
+}
+
 fileInput.addEventListener('change', () => {
   const file = fileInput.files[0];
-  if (!file) return;
-  openFile(file).catch((error) => {
-    fileInfo.textContent = `${error.message} Se o vídeo for HEVC (.mov ou .mp4 do iPhone/Samsung), tente no Chrome do celular.`;
-  });
+  fileInput.value = ''; // permite abrir o mesmo arquivo de novo
+  if (file) openVideoFile(file);
 });
 
 playPause.addEventListener('click', () => {
@@ -321,21 +347,71 @@ saveButton.addEventListener('click', () => {
   saveInfo.textContent = `Análise salva como ${link.download}.`;
 });
 
-analysisInput.addEventListener('change', async () => {
+function analysisMatchMessage(analysis) {
+  const sameVideo = analysis.video?.name === state.file?.name && analysis.video?.size === state.file?.size;
+  return sameVideo
+    ? 'Análise aberta.'
+    : `Análise aberta, mas ela foi feita no vídeo "${analysis.video?.name}". Os desenhos podem não bater.`;
+}
+
+// Abre um arquivo .analise.json. Se ainda não há vídeo aberto, guarda e espera o vídeo.
+async function openAnalysisFile(file) {
+  let analysis;
+  try {
+    analysis = parseAnalysis(await file.text());
+  } catch (error) {
+    (state.file ? saveInfo : emptyInfo).textContent = error.message;
+    return;
+  }
+  if (!state.file) {
+    state.pendingAnalysis = analysis;
+    emptyInfo.textContent = `Análise carregada. Agora abra ou arraste o vídeo "${analysis.video?.name}".`;
+    return;
+  }
+  applyAnalysis(analysis);
+  autosave();
+  saveInfo.textContent = analysisMatchMessage(analysis);
+}
+
+analysisInput.addEventListener('change', () => {
   const file = analysisInput.files[0];
   analysisInput.value = ''; // permite abrir o mesmo arquivo de novo
-  if (!file) return;
-  try {
-    const analysis = parseAnalysis(await file.text());
-    applyAnalysis(analysis);
-    autosave();
-    const sameVideo = analysis.video?.name === state.file?.name && analysis.video?.size === state.file?.size;
-    saveInfo.textContent = sameVideo
-      ? 'Análise aberta.'
-      : `Análise aberta, mas ela foi feita no vídeo "${analysis.video?.name}". Os desenhos podem não bater.`;
-  } catch (error) {
-    saveInfo.textContent = error.message;
-  }
+  if (file) openAnalysisFile(file);
+});
+
+// --- Arrastar e soltar arquivos (no PC) ---
+// O professor recebe o vídeo e o .analise.json do aluno e arrasta os dois para a página.
+function isAnalysisFile(file) {
+  return file.name.toLowerCase().endsWith('.json');
+}
+
+function isVideoFile(file) {
+  return file.type.startsWith('video/') || /\.(mp4|mov|m4v|webm|3gp)$/i.test(file.name);
+}
+
+let dragDepth = 0; // conta entradas e saídas, porque o evento dispara em cada elemento filho
+document.addEventListener('dragenter', (event) => {
+  if (!event.dataTransfer?.types.includes('Files')) return;
+  dragDepth++;
+  dropOverlay.hidden = false;
+});
+document.addEventListener('dragleave', () => {
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (dragDepth === 0) dropOverlay.hidden = true;
+});
+document.addEventListener('dragover', (event) => event.preventDefault()); // sem isso o navegador abre o arquivo
+document.addEventListener('drop', async (event) => {
+  event.preventDefault();
+  dragDepth = 0;
+  dropOverlay.hidden = true;
+  const files = [...event.dataTransfer.files];
+  const videoFile = files.find(isVideoFile);
+  const analysisFile = files.find(isAnalysisFile);
+  // A análise primeiro: se o vídeo vier junto, ela fica esperando e é aplicada quando ele abrir.
+  if (analysisFile && videoFile) state.file = null;
+  if (analysisFile) await openAnalysisFile(analysisFile);
+  if (videoFile) await openVideoFile(videoFile);
+  if (!videoFile && !analysisFile) emptyInfo.textContent = 'Arraste um vídeo ou um arquivo .analise.json.';
 });
 
 // Atalhos de teclado para quando o app estiver aberto no PC.
@@ -356,5 +432,5 @@ document.addEventListener('keydown', (event) => {
 // --- PWA: guarda o app no aparelho para abrir sem internet ---
 // Só funciona em localhost ou HTTPS. Pela rede Wi-Fi (http://192.168...) é ignorado.
 if ('serviceWorker' in navigator && window.isSecureContext && import.meta.env.PROD) {
-  navigator.serviceWorker.register('/sw.js');
+  navigator.serviceWorker.register('./sw.js');
 }

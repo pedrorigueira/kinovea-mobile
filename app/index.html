@@ -5,11 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#0f172a" />
     <title>Kinovea Mobile</title>
-    <link rel="manifest" href="/manifest.webmanifest" />
-    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
-    <link rel="stylesheet" href="/src/style.css" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./src/style.css" />
   </head>
   <body>
+    <!-- Aparece por cima de tudo enquanto um arquivo é arrastado para a página -->
+    <div id="drop-overlay" hidden>Solte o vídeo e a análise aqui</div>
     <header class="topbar">
       <h1>Kinovea Mobile</h1>
       <label class="button primary">
@@ -23,6 +25,10 @@
       <section id="empty-state" class="empty">
         <p>Grave no modo câmera lenta do celular (120 ou 240 fps) e abra o vídeo aqui.</p>
         <p class="hint">O vídeo não sai do aparelho.</p>
+        <p class="hint desktop-only">
+          No PC: arraste para esta página o vídeo e o arquivo <code>.analise.json</code> que o aluno mandou.
+        </p>
+        <p class="hint" id="empty-info"></p>
       </section>
 
       <!-- Player: fica escondido até um vídeo ser aberto -->
@@ -113,6 +119,6 @@
       </section>
     </main>
 
-    <script type="module" src="/src/main.js"></script>
+    <script type="module" src="./src/main.js"></script>
   </body>
 </html>
