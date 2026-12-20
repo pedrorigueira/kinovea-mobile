@@ -1,0 +1,30 @@
+# Node
+node_modules/
+dist/
+.vite/
+npm-debug.log*
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+*.egg-info/
+
+# Dados locais e vídeos de teste (podem conter imagens de pessoas)
+*.mp4
+*.mov
+*.hevc
+*.mkv
+server/data/
+server/uploads/
+*.sqlite3
+*.db
+
+# Editor e sistema
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
