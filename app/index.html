@@ -27,9 +27,30 @@
 
       <!-- Player: fica escondido até um vídeo ser aberto -->
       <section id="player" hidden>
+        <!-- Barra de ferramentas de desenho -->
+        <div class="tools" role="toolbar" aria-label="Ferramentas de desenho">
+          <button class="tool active" data-tool="none">Navegar</button>
+          <button class="tool" data-tool="line">Linha</button>
+          <button class="tool" data-tool="distance">Distância</button>
+          <button class="tool" data-tool="angle">Ângulo</button>
+          <button class="tool" data-tool="text">Texto</button>
+          <button class="tool" data-tool="calibration">Calibrar</button>
+        </div>
+        <p class="hint" id="tool-hint">Escolha uma ferramenta para desenhar sobre o quadro.</p>
+
         <div class="stage">
           <video id="video" playsinline muted preload="auto"></video>
+          <!-- Camada transparente onde ficam os desenhos -->
+          <canvas id="overlay"></canvas>
         </div>
+
+        <!-- Caixa para digitar texto ou a medida da calibração (no lugar do prompt do navegador) -->
+        <form id="ask-panel" class="ask" hidden>
+          <label id="ask-label" for="ask-input"></label>
+          <input id="ask-input" autocomplete="off" />
+          <button type="submit" class="button primary">OK</button>
+          <button type="button" id="ask-cancel" class="button">Cancelar</button>
+        </form>
 
         <input id="seek" type="range" min="0" max="0" step="1" value="0" aria-label="Posição no vídeo" />
 
@@ -69,7 +90,22 @@
           </label>
         </div>
 
+        <div class="edit-actions">
+          <button id="undo" class="button">Desfazer</button>
+          <button id="clear-frame" class="button">Limpar quadro</button>
+          <label class="check"><input type="checkbox" id="show-all" /> Mostrar em todos os quadros</label>
+        </div>
+
+        <div class="edit-actions">
+          <button id="save-analysis" class="button">Salvar análise</button>
+          <label class="button">
+            Abrir análise
+            <input id="analysis-input" type="file" accept=".json,application/json" hidden />
+          </label>
+        </div>
+
         <p class="hint" id="file-info"></p>
+        <p class="hint" id="save-info"></p>
         <p class="hint">
           O arquivo de câmera lenta guarda a taxa de reprodução (cerca de 30 fps), não a de
           gravação. Confirme o fps de captura com que você gravou: é ele que define o tempo real.

@@ -1,4 +1,5 @@
-// Player da Fase 1: abrir um vídeo, tocar em câmera lenta e avançar quadro a quadro.
+// Player: abrir um vídeo, tocar em câmera lenta, avançar quadro a quadro (Fase 1)
+// e desenhar e medir sobre o quadro (Fase 2).
 import {
   DEFAULT_FILE_FRAME_DURATION,
   estimateFrameDuration,
@@ -9,6 +10,8 @@ import {
   seekTimeForFrame,
   totalFrames,
 } from './frames.js';
+import { createAnnotator } from './annotations.js';
+import { analysisFileName, buildAnalysis, parseAnalysis, storageKey } from './analysis.js';
 
 // --- Elementos da página ---
 const fileInput = document.querySelector('#file-input');
@@ -25,6 +28,19 @@ const prevFrame = document.querySelector('#prev-frame');
 const nextFrame = document.querySelector('#next-frame');
 const speed = document.querySelector('#speed');
 const captureFpsSelect = document.querySelector('#capture-fps');
+const overlay = document.querySelector('#overlay');
+const toolButtons = document.querySelectorAll('.tool');
+const toolHint = document.querySelector('#tool-hint');
+const askPanel = document.querySelector('#ask-panel');
+const askLabel = document.querySelector('#ask-label');
+const askInput = document.querySelector('#ask-input');
+const askCancel = document.querySelector('#ask-cancel');
+const undoButton = document.querySelector('#undo');
+const clearFrameButton = document.querySelector('#clear-frame');
+const showAllCheck = document.querySelector('#show-all');
+const saveButton = document.querySelector('#save-analysis');
+const analysisInput = document.querySelector('#analysis-input');
+const saveInfo = document.querySelector('#save-info');
 
 // requestVideoFrameCallback avisa exatamente qual quadro está na tela.
 // Existe no Chrome (Android e PC) e no Safari 15.4 ou mais novo.
@@ -37,7 +53,78 @@ const state = {
   currentFrame: 0, // quadro que está na tela
   objectUrl: null, // endereço local do arquivo aberto
   listeningFrames: false, // já pedimos ao navegador para avisar a cada quadro?
+  file: null, // arquivo de vídeo aberto (nome e tamanho identificam a análise)
 };
+
+// Dicas que aparecem embaixo da barra de ferramentas.
+const TOOL_HINTS = {
+  none: 'Escolha uma ferramenta para desenhar sobre o quadro.',
+  line: 'Linha: arraste, ou toque no início e no fim. Mostra a inclinação em relação à horizontal.',
+  distance: 'Distância: arraste, ou toque nas duas pontas. Calibre antes para ver em cm.',
+  angle: 'Ângulo: toque em 3 pontos, com o vértice no meio (ex.: quadril, joelho, tornozelo).',
+  text: 'Texto: toque onde o texto deve ficar.',
+  calibration: 'Calibrar: marque algo de tamanho conhecido (trena, cone, linha da quadra) e digite a medida.',
+};
+
+// Pede um valor numa caixa da própria página (texto ou número). Devolve null se cancelar.
+function askValue(label, type) {
+  return new Promise((resolve) => {
+    askLabel.textContent = label;
+    askInput.value = '';
+    askInput.inputMode = type === 'number' ? 'decimal' : 'text';
+    askPanel.hidden = false;
+    askInput.focus();
+
+    function close(value) {
+      askPanel.hidden = true;
+      askPanel.onsubmit = null;
+      askCancel.onclick = null;
+      resolve(value);
+    }
+    askPanel.onsubmit = (event) => {
+      event.preventDefault();
+      close(askInput.value.trim() || null);
+    };
+    askCancel.onclick = () => close(null);
+  });
+}
+
+// Guarda a análise no navegador sempre que algo muda (modo local-first: nada sai do aparelho).
+function autosave() {
+  if (!state.file) return;
+  try {
+    localStorage.setItem(storageKey(state.file.name, state.file.size), JSON.stringify(currentAnalysis()));
+    saveInfo.textContent = 'Análise guardada neste aparelho.';
+  } catch {
+    saveInfo.textContent = 'Não foi possível guardar a análise no aparelho (memória cheia?). Use "Salvar análise".';
+  }
+}
+
+function currentAnalysis() {
+  return buildAnalysis({
+    video: {
+      name: state.file.name,
+      size: state.file.size,
+      width: video.videoWidth,
+      height: video.videoHeight,
+      frameCount: state.frameCount,
+      fileFrameDuration: state.fileFrameDuration,
+    },
+    captureFps: captureFps(),
+    drawing: annotator.serialize(),
+  });
+}
+
+const annotator = createAnnotator({
+  canvas: overlay,
+  video,
+  getFrame: () => state.currentFrame,
+  askValue,
+  onChange: autosave,
+});
+
+// Quando a área do vídeo muda de tamanho (girar o celular, redimensionar a janela), ajusta o canvas.
+new ResizeObserver(() => annotator.resize()).observe(overlay);
 
 function captureFps() {
   return Number(captureFpsSelect.value);
@@ -51,6 +138,7 @@ function showFrameAt(mediaTime) {
   timeLabel.textContent = formatSeconds(realSeconds(state.currentFrame, fps));
   intervalLabel.textContent = formatMs(1 / fps);
   seek.value = String(state.currentFrame);
+  annotator.redraw(); // mostra os desenhos do quadro atual
 }
 
 // Enquanto o vídeo toca, cada quadro novo chama esta função.
@@ -110,6 +198,8 @@ async function openFile(file) {
   state.objectUrl = URL.createObjectURL(file);
   video.src = state.objectUrl;
 
+  state.file = { name: file.name, size: file.size };
+  annotator.load(null); // limpa os desenhos do vídeo anterior
   emptyState.hidden = true;
   player.hidden = false;
   fileInfo.textContent = `${file.name} · ${(file.size / 1e6).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} MB · medindo quadros...`;
@@ -129,6 +219,20 @@ async function openFile(file) {
     `${fileFps.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} fps no arquivo · ` +
     `${state.frameCount} quadros`;
 
+  // Se este vídeo já foi analisado neste aparelho, recupera os desenhos.
+  const saved = localStorage.getItem(storageKey(file.name, file.size));
+  if (saved) {
+    try {
+      applyAnalysis(parseAnalysis(saved));
+      saveInfo.textContent = 'Análise anterior deste vídeo recuperada.';
+    } catch {
+      saveInfo.textContent = '';
+    }
+  } else {
+    saveInfo.textContent = '';
+  }
+
+  annotator.resize();
   video.playbackRate = Number(speed.value);
   if (hasFrameCallback && !state.listeningFrames) {
     state.listeningFrames = true;
@@ -172,12 +276,76 @@ speed.addEventListener('change', () => {
   video.playbackRate = Number(speed.value);
 });
 
-captureFpsSelect.addEventListener('change', () => showFrameAt(seekTimeForFrame(state.currentFrame, state.fileFrameDuration)));
+captureFpsSelect.addEventListener('change', () => {
+  showFrameAt(seekTimeForFrame(state.currentFrame, state.fileFrameDuration));
+  autosave();
+});
+
+// --- Fase 2: ferramentas de desenho ---
+for (const button of toolButtons) {
+  button.addEventListener('click', () => {
+    for (const other of toolButtons) other.classList.toggle('active', other === button);
+    annotator.setTool(button.dataset.tool);
+    toolHint.textContent = TOOL_HINTS[button.dataset.tool];
+  });
+}
+
+undoButton.addEventListener('click', () => annotator.undo());
+clearFrameButton.addEventListener('click', () => annotator.clearFrame());
+showAllCheck.addEventListener('change', () => annotator.setShowAll(showAllCheck.checked));
+
+// Coloca na tela uma análise lida de arquivo ou do armazenamento do navegador.
+function applyAnalysis(analysis) {
+  if (analysis.captureFps) {
+    const value = String(analysis.captureFps);
+    // Se o fps salvo não estiver na lista, adiciona como opção.
+    if (![...captureFpsSelect.options].some((o) => o.value === value)) {
+      captureFpsSelect.add(new Option(value, value));
+    }
+    captureFpsSelect.value = value;
+  }
+  annotator.load(analysis);
+  showFrameAt(seekTimeForFrame(state.currentFrame, state.fileFrameDuration));
+}
+
+// Baixa a análise como arquivo .json (no Android vai para a pasta Downloads).
+// Esse arquivo pode ser mandado ao professor por WhatsApp, Drive ou e-mail.
+saveButton.addEventListener('click', () => {
+  if (!state.file) return;
+  const blob = new Blob([JSON.stringify(currentAnalysis(), null, 2)], { type: 'application/json' });
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = analysisFileName(state.file.name);
+  link.click();
+  URL.revokeObjectURL(link.href);
+  saveInfo.textContent = `Análise salva como ${link.download}.`;
+});
+
+analysisInput.addEventListener('change', async () => {
+  const file = analysisInput.files[0];
+  analysisInput.value = ''; // permite abrir o mesmo arquivo de novo
+  if (!file) return;
+  try {
+    const analysis = parseAnalysis(await file.text());
+    applyAnalysis(analysis);
+    autosave();
+    const sameVideo = analysis.video?.name === state.file?.name && analysis.video?.size === state.file?.size;
+    saveInfo.textContent = sameVideo
+      ? 'Análise aberta.'
+      : `Análise aberta, mas ela foi feita no vídeo "${analysis.video?.name}". Os desenhos podem não bater.`;
+  } catch (error) {
+    saveInfo.textContent = error.message;
+  }
+});
 
 // Atalhos de teclado para quando o app estiver aberto no PC.
 document.addEventListener('keydown', (event) => {
-  if (player.hidden || event.target.tagName === 'SELECT') return;
-  if (event.key === 'ArrowRight') goToFrame(state.currentFrame + 1);
+  if (player.hidden || ['SELECT', 'INPUT'].includes(event.target.tagName)) return;
+  if ((event.ctrlKey || event.metaKey) && event.key === 'z') {
+    event.preventDefault();
+    annotator.undo();
+  } else if (event.key === 'Escape') annotator.cancelDraft();
+  else if (event.key === 'ArrowRight') goToFrame(state.currentFrame + 1);
   else if (event.key === 'ArrowLeft') goToFrame(state.currentFrame - 1);
   else if (event.key === ' ') {
     event.preventDefault();
