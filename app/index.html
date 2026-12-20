@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0f172a" />
+    <title>Kinovea Mobile</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <h1>Kinovea Mobile</h1>
+      <label class="button primary">
+        Abrir vídeo
+        <input id="file-input" type="file" accept="video/*" hidden />
+      </label>
+    </header>
+
+    <main>
+      <!-- Tela inicial: aparece enquanto nenhum vídeo foi aberto -->
+      <section id="empty-state" class="empty">
+        <p>Grave no modo câmera lenta do celular (120 ou 240 fps) e abra o vídeo aqui.</p>
+        <p class="hint">O vídeo não sai do aparelho.</p>
+      </section>
+
+      <!-- Player: fica escondido até um vídeo ser aberto -->
+      <section id="player" hidden>
+        <div class="stage">
+          <video id="video" playsinline muted preload="auto"></video>
+        </div>
+
+        <input id="seek" type="range" min="0" max="0" step="1" value="0" aria-label="Posição no vídeo" />
+
+        <dl class="readout">
+          <div><dt>Quadro</dt><dd id="frame-label">0 / 0</dd></div>
+          <div><dt>Tempo real</dt><dd id="time-label">0,000 s</dd></div>
+          <div><dt>Entre quadros</dt><dd id="interval-label">-</dd></div>
+        </dl>
+
+        <div class="controls">
+          <button id="prev-frame" class="button" aria-label="Quadro anterior">◀ 1</button>
+          <button id="play-pause" class="button primary">Tocar</button>
+          <button id="next-frame" class="button" aria-label="Próximo quadro">1 ▶</button>
+        </div>
+
+        <div class="settings">
+          <label>
+            Velocidade
+            <select id="speed">
+              <option value="1">1x</option>
+              <option value="0.5">0,5x</option>
+              <option value="0.25" selected>0,25x</option>
+              <option value="0.1">0,1x</option>
+            </select>
+          </label>
+
+          <label>
+            fps de captura
+            <select id="capture-fps">
+              <option value="30">30</option>
+              <option value="60">60</option>
+              <option value="120">120</option>
+              <option value="240" selected>240</option>
+              <option value="480">480</option>
+              <option value="960">960</option>
+            </select>
+          </label>
+        </div>
+
+        <p class="hint" id="file-info"></p>
+        <p class="hint">
+          O arquivo de câmera lenta guarda a taxa de reprodução (cerca de 30 fps), não a de
+          gravação. Confirme o fps de captura com que você gravou: é ele que define o tempo real.
+        </p>
+      </section>
+    </main>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
