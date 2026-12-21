@@ -1,7 +1,7 @@
 // Service worker: guarda os arquivos do app para ele abrir mesmo sem internet (na quadra).
 // Os vídeos NÃO passam por aqui: eles são abertos direto do aparelho.
 // Caminhos relativos: funcionam em localhost e em /kinovea-mobile/ no GitHub Pages.
-const CACHE = 'kinovea-v2';
+const CACHE = 'kinovea-v3';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(['./', 'manifest.webmanifest', 'icon.svg'])));
