@@ -61,3 +61,14 @@ test('CSV no padrão brasileiro', () => {
   assert.ok(lines.includes('comentario_avaliador;4;0,013;;;olhe o tronco'));
   assert.ok(lines.includes('nota_avaliador;;;8,5;;Bom'));
 });
+
+test('CSV não deixa texto virar fórmula no Excel', () => {
+  const csv = analysisToCsv({
+    captureFps: 240,
+    calibration: null,
+    annotations: [{ id: 't', type: 'text', frame: 0, points: [{ x: 0, y: 0 }], text: '=HYPERLINK("x")' }],
+    review: { reviewer: '', grade: null, summary: '', comments: [{ id: 'c', frame: 0, points: [{ x: 0, y: 0 }], text: '-tronco' }] },
+  });
+  assert.ok(csv.includes(`"'=HYPERLINK(""x"")"`));
+  assert.ok(csv.includes(";'-tronco"));
+});

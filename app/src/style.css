@@ -41,7 +41,10 @@ body {
 }
 
 button, input, select { font: inherit; color: inherit; }
-button { cursor: pointer; }
+button { cursor: pointer; touch-action: manipulation; } /* sem zoom por toque duplo nos botões */
+
+/* O "puxar para atualizar" do Chrome não deve recarregar a página no meio de uma análise */
+html, body { overscroll-behavior-y: contain; }
 
 :focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
 
@@ -210,6 +213,10 @@ h1, h2 { margin: 0; }
   display: flex;
   flex-direction: column;
   height: 100dvh; /* tudo cabe numa tela só, sem rolar */
+  /* Segurar o dedo no vídeo não abre menu nem seleciona texto */
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .topbar {
@@ -610,6 +617,11 @@ h1, h2 { margin: 0; }
 .review-head { display: flex; align-items: center; gap: 14px; }
 .review-grade { font-family: var(--font-display); font-size: 2.4rem; font-weight: 750; line-height: 1; letter-spacing: -0.03em; }
 .review-summary { margin: 12px 0 0; white-space: pre-wrap; }
+
+/* Nota abaixo de 6: o cartão fica vermelho */
+.review-card.is-low { background: var(--danger); }
+.mark-value.grade { color: var(--primary); font-family: var(--font-display); font-size: 1.4rem; }
+.mark-value.grade-low { color: var(--danger); font-family: var(--font-display); font-size: 1.4rem; }
 
 .field-label { display: block; margin-top: 18px; font-weight: 650; }
 .field-label + .field { margin-top: 8px; }

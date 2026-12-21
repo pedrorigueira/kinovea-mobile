@@ -11,9 +11,12 @@ function number(value, digits = 3) {
 }
 
 // Coloca aspas quando o texto tem ; ou aspas ou quebra de linha.
+// Segurança: um texto que começa com = + - @ viraria fórmula no Excel (e uma fórmula pode
+// rodar comandos). Por isso ele ganha um apóstrofo na frente, e o Excel mostra como texto.
 function cell(value) {
-  const text = String(value ?? '');
-  return /[;"\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  let text = String(value ?? '');
+  if (/^[=+@\t\r]/.test(text) || /^-(?![\d,])/.test(text)) text = `'${text}`;
+  return /[;"\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
 // analysis: o objeto salvo (ver analysis.js). Devolve o texto do CSV.
