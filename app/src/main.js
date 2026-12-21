@@ -1,5 +1,6 @@
 // Kinovea Mobile: abrir um vídeo, avançar quadro a quadro (Fase 1),
-// desenhar e medir (Fase 2) e revisar no PC arrastando os arquivos (plano B).
+// desenhar e medir (Fase 2), revisar no PC arrastando os arquivos (plano B)
+// e, na Fase 4, trajetória com velocidade, cronômetro, lista de marcações, planilha e modo avaliador.
 import '@fontsource-variable/figtree';
 import '@fontsource-variable/bricolage-grotesque';
 import './style.css';
@@ -17,6 +18,9 @@ import {
 import { createAnnotator } from './annotations.js';
 import { FORMAT, analysisFileName, buildAnalysis, parseAnalysis, storageKey } from './analysis.js';
 import { fillIcons, icon } from './icons.js';
+import { describeMarks } from './summary.js';
+import { analysisToCsv } from './export.js';
+import { jumpHeightCm, secondsBetween } from './kinematics.js';
 
 fillIcons();
 
@@ -54,6 +58,12 @@ const backdrop = $('#sheet-backdrop');
 const sheetFps = $('#sheet-fps');
 const sheetAsk = $('#sheet-ask');
 const sheetMore = $('#sheet-more');
+const sheetMarks = $('#sheet-marks');
+const sheetReview = $('#sheet-review');
+const stageActions = $('#stage-actions');
+const stageStep = $('#stage-step');
+const stageAction = $('#stage-action');
+const reviewModeSwitch = $('#review-mode');
 const askLabel = $('#ask-label');
 const askInput = $('#ask-input');
 const askSuffix = $('#ask-suffix');
@@ -67,8 +77,14 @@ const dropOverlay = $('#drop-overlay');
 const hasFrameCallback = 'requestVideoFrameCallback' in HTMLVideoElement.prototype;
 
 const SPEEDS = [1, 0.5, 0.25, 0.1];
+// Na trajetória, quantos quadros o vídeo avança depois de cada toque.
+const TRAJECTORY_STEPS = [1, 2, 4, 8];
 
 const TOOL_HINTS = {
+  none: 'Arraste um ponto para corrigir um desenho.',
+  trajectory: 'Toque na parte do corpo que quer seguir. O vídeo avança sozinho para o próximo ponto.',
+  timer: 'Vá até o início do movimento e toque em "Marcar início".',
+  comment: 'Toque onde o comentário deve ficar.',
   line: 'Arraste, ou toque no início e no fim. Mostra a inclinação.',
   distance: 'Arraste, ou toque nas duas pontas.',
   angle: 'Toque em 3 pontos. O do meio é o vértice.',
@@ -93,6 +109,11 @@ const state = {
   listeningFrames: false,
   file: null, // { name, size } do vídeo aberto
   pendingAnalysis: null, // análise aberta antes do vídeo
+  tool: 'none',
+  trajectoryStep: 4,
+  draft: null, // desenho em andamento que pede botão no vídeo (trajetória ou cronômetro)
+  reviewMode: localStorage.getItem('kinovea-review-mode') === '1', // modo avaliador ligado?
+  reviewer: localStorage.getItem('kinovea-reviewer') || '', // nome do avaliador
 };
 
 // ---------------------------------------------------------------------------
@@ -141,14 +162,15 @@ backdrop.addEventListener('click', () => {
 });
 
 // Pede um texto ou número num painel. Devolve null se a pessoa cancelar.
-function askValue(label, type) {
+// Exemplo: askValue({ title: 'Quanto mede?', type: 'number', placeholder: 'Ex.: 100', suffix: 'cm' })
+function askValue({ title, type = 'text', placeholder = '', suffix = '', value = '' }) {
   return new Promise((resolve) => {
     let answered = false;
-    askLabel.textContent = type === 'number' ? 'Quanto mede a referência?' : label;
-    askSuffix.textContent = type === 'number' ? 'cm' : '';
-    askInput.value = '';
+    askLabel.textContent = title;
+    askSuffix.textContent = suffix;
+    askInput.value = value;
     askInput.inputMode = type === 'number' ? 'decimal' : 'text';
-    askInput.placeholder = type === 'number' ? 'Ex.: 100' : 'Ex.: joelho direito';
+    askInput.placeholder = placeholder;
 
     sheetAsk.onsubmit = (event) => {
       event.preventDefault();
@@ -198,7 +220,22 @@ const annotator = createAnnotator({
   canvas: overlay,
   video,
   getFrame: () => state.currentFrame,
+  getFps: () => state.captureFps,
+  getReviewer: () => state.reviewer,
   askValue,
+  onDraft: (draft) => {
+    state.draft = draft;
+    renderStageActions();
+    updateUndoButton();
+  },
+  // Depois de cada ponto da trajetória, avança para o próximo quadro a marcar.
+  onTrajectoryPoint: () => goToFrame(state.currentFrame + state.trajectoryStep),
+  onTimer: (timer) => {
+    const seconds = secondsBetween(timer.frame, timer.endFrame, state.captureFps);
+    const jump = jumpHeightCm(seconds).toLocaleString('pt-BR', { maximumFractionDigits: 1 });
+    // Tempos de voo de salto costumam passar de 0,2 s; abaixo disso a altura não ajuda.
+    showToast(seconds >= 0.2 ? `${formatSeconds(seconds)}. Se foi um salto, ${jump} cm de altura.` : `Cronômetro: ${formatSeconds(seconds)}`);
+  },
   onChange: (drawing) => {
     // Confirma a calibração com um aviso, e só na hora em que ela muda.
     const cm = drawing.calibration?.cm ?? null;
@@ -212,7 +249,7 @@ const annotator = createAnnotator({
 new ResizeObserver(() => annotator.resize()).observe(overlay);
 
 function updateUndoButton() {
-  undoButton.hidden = annotator.serialize().annotations.length === 0;
+  undoButton.hidden = !annotator.canUndo();
 }
 
 function selectTool(name) {
@@ -220,11 +257,55 @@ function selectTool(name) {
     const active = button.dataset.tool === name;
     button.classList.toggle('active', active);
     button.setAttribute('aria-pressed', String(active));
+    if (active) button.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
+  state.tool = name;
   annotator.setTool(name);
-  toolHint.hidden = name === 'none';
+  // Em "Navegar" a dica só aparece quando há algo para arrastar.
+  const hasDrawings = annotator.serialize().annotations.length > 0;
+  toolHint.hidden = name === 'none' && !hasDrawings;
   toolHint.textContent = TOOL_HINTS[name] ?? '';
+  renderStageActions();
 }
+
+// Botões em cima do vídeo para a trajetória ("Concluir") e o cronômetro ("Marcar início/fim").
+function renderStageActions() {
+  const draft = state.draft;
+  stageActions.hidden = state.tool !== 'trajectory' && state.tool !== 'timer';
+  stageStep.hidden = state.tool !== 'trajectory';
+  stageStep.textContent = state.trajectoryStep === 1 ? 'Pula 1 quadro' : `Pula ${state.trajectoryStep} quadros`;
+
+  if (state.tool === 'trajectory') {
+    const count = draft?.type === 'trajectory' ? draft.count : 0;
+    stageAction.hidden = count === 0;
+    stageAction.disabled = count < 2;
+    stageAction.textContent = count < 2 ? 'Marque mais um ponto' : `Concluir trajetória (${count} pontos)`;
+    toolHint.textContent = count === 0 ? TOOL_HINTS.trajectory : 'Continue tocando no mesmo ponto do corpo a cada quadro.';
+  } else if (state.tool === 'timer') {
+    const running = draft?.type === 'timer';
+    stageAction.hidden = false;
+    stageAction.disabled = false;
+    stageAction.textContent = running ? 'Marcar fim' : 'Marcar início';
+    toolHint.textContent = running
+      ? `Início no quadro ${draft.start + 1}. Vá até o fim do movimento e toque em "Marcar fim".`
+      : TOOL_HINTS.timer;
+  }
+}
+
+stageStep.addEventListener('click', () => {
+  const index = TRAJECTORY_STEPS.indexOf(state.trajectoryStep);
+  state.trajectoryStep = TRAJECTORY_STEPS[(index + 1) % TRAJECTORY_STEPS.length];
+  renderStageActions();
+});
+
+stageAction.addEventListener('click', () => {
+  if (state.tool === 'trajectory') {
+    annotator.finishTrajectory();
+    showToast('Trajetória salva. Veja a velocidade em Marcações.');
+  } else if (state.tool === 'timer') {
+    annotator.markTimer();
+  }
+});
 
 for (const button of toolButtons) {
   button.addEventListener('click', () => selectTool(button.dataset.tool));
@@ -464,15 +545,20 @@ function applyAnalysis(analysis) {
 }
 
 // Baixa a análise como .json (no Android vai para Downloads), para mandar ao professor.
-$('#save').addEventListener('click', () => {
-  if (!state.file) return;
-  const blob = new Blob([JSON.stringify(currentAnalysis(), null, 2)], { type: 'application/json' });
+function downloadFile(blob, name) {
   const link = document.createElement('a');
   link.href = URL.createObjectURL(blob);
-  link.download = analysisFileName(state.file.name);
+  link.download = name;
   link.click();
-  URL.revokeObjectURL(link.href);
-  showToast(`Salvo em Downloads: ${link.download}`);
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
+$('#save').addEventListener('click', () => {
+  if (!state.file) return;
+  annotator.finishTrajectory(); // uma trajetória em andamento também vai para o arquivo
+  const name = analysisFileName(state.file.name);
+  downloadFile(new Blob([JSON.stringify(currentAnalysis(), null, 2)], { type: 'application/json' }), name);
+  showToast(`Salvo em Downloads: ${name}`);
 });
 
 async function openAnalysisFile(file) {
@@ -516,6 +602,154 @@ $('#clear-frame').addEventListener('click', () => {
 });
 
 // ---------------------------------------------------------------------------
+// Marcações: lista de tudo o que foi medido, com a avaliação no topo
+// ---------------------------------------------------------------------------
+const MARK_ICONS = {
+  angle: 'angle',
+  line: 'line',
+  distance: 'distance',
+  text: 'text',
+  calibration: 'calibrate',
+  timer: 'timer',
+  trajectory: 'trajectory',
+  comment: 'comment',
+};
+
+function formatGrade(grade) {
+  return grade.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
+}
+
+function hasReviewContent(review) {
+  return Boolean(review && (review.grade !== null && review.grade !== undefined || review.summary));
+}
+
+function renderMarks() {
+  const analysis = currentAnalysis();
+  const marks = describeMarks(analysis);
+  const list = $('#marks-list');
+  list.innerHTML = '';
+  $('#marks-empty').hidden = marks.length > 0;
+  $('#export-csv').hidden = marks.length === 0 && !hasReviewContent(analysis.review);
+
+  for (const mark of marks) {
+    const li = document.createElement('li');
+    li.className = 'mark-row';
+    li.innerHTML =
+      `<button class="list-row mark-go"><span class="row-icon mark-${mark.type}">${icon(MARK_ICONS[mark.type])}</span>` +
+      '<span class="row-text"><strong></strong><span></span></span><span class="mark-value"></span></button>' +
+      `<button class="icon-button mark-delete" aria-label="Apagar">${icon('trash')}</button>`;
+    li.querySelector('strong').textContent = mark.title;
+    li.querySelector('.row-text span').textContent = mark.detail;
+    li.querySelector('.mark-value').textContent = mark.value;
+    // Tocar na linha leva ao quadro da marcação.
+    li.querySelector('.mark-go').addEventListener('click', () => {
+      closeSheet();
+      goToFrame(mark.frame);
+    });
+    li.querySelector('.mark-delete').addEventListener('click', () => {
+      annotator.remove(mark.id);
+      renderMarks();
+      showToast('Marcação apagada');
+    });
+    list.append(li);
+  }
+
+  // Avaliação: aparece para o aluno quando o professor manda a análise de volta.
+  const review = analysis.review;
+  const showReview = hasReviewContent(review);
+  $('#review-card').hidden = !showReview;
+  if (showReview) {
+    const hasGrade = review.grade !== null && review.grade !== undefined;
+    $('#review-title').textContent = 'Avaliação';
+    $('#review-reviewer').textContent = review.reviewer ? `Por ${review.reviewer}` : 'Avaliador sem nome';
+    $('#review-grade').textContent = hasGrade ? formatGrade(review.grade) : '';
+    $('#review-grade').hidden = !hasGrade;
+    $('#review-summary').textContent = review.summary || '';
+    $('#review-summary').hidden = !review.summary;
+  }
+  $('#edit-review').hidden = !state.reviewMode;
+  $('#edit-review strong').textContent = showReview ? 'Editar nota e parecer' : 'Dar nota e parecer';
+}
+
+$('#marks').addEventListener('click', () => {
+  if (!state.file) return;
+  renderMarks();
+  openSheet(sheetMarks);
+});
+
+// Planilha para abrir no Excel ou Google Planilhas. O "\ufeff" no começo faz o Excel ler os acentos.
+$('#export-csv').addEventListener('click', () => {
+  const csv = analysisToCsv(currentAnalysis());
+  const name = analysisFileName(state.file.name).replace('.analise.json', '.medicoes.csv');
+  downloadFile(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }), name);
+  showToast(`Salvo em Downloads: ${name}`);
+});
+
+// ---------------------------------------------------------------------------
+// Modo avaliador (professor): comentários no vídeo, nota e parecer
+// ---------------------------------------------------------------------------
+function applyReviewMode() {
+  reviewModeSwitch.checked = state.reviewMode;
+  for (const button of document.querySelectorAll('.tool-review')) button.hidden = !state.reviewMode;
+  $('#reviewer-status').textContent = state.reviewMode
+    ? `Avaliando como ${state.reviewer}`
+    : 'Para professores: comentar, dar nota e parecer';
+  if (!state.reviewMode && state.tool === 'comment') selectTool('none');
+}
+
+reviewModeSwitch.addEventListener('change', async () => {
+  if (reviewModeSwitch.checked) {
+    const name = await askValue({
+      title: 'Qual é o seu nome?',
+      placeholder: 'Ex.: Prof.ª Ana',
+      value: state.reviewer,
+    });
+    if (!name) {
+      reviewModeSwitch.checked = false;
+      return;
+    }
+    state.reviewer = name;
+    state.reviewMode = true;
+    localStorage.setItem('kinovea-reviewer', name);
+    showToast('Modo avaliador ligado. Use "Comentar" e as Marcações.');
+  } else {
+    state.reviewMode = false;
+  }
+  localStorage.setItem('kinovea-review-mode', state.reviewMode ? '1' : '0');
+  applyReviewMode();
+});
+
+$('#edit-review').addEventListener('click', () => {
+  const review = annotator.serialize().review;
+  const gradeInput = $('#review-grade-input');
+  const summaryInput = $('#review-summary-input');
+  gradeInput.value = review?.grade !== null && review?.grade !== undefined ? formatGrade(review.grade) : '';
+  summaryInput.value = review?.summary ?? '';
+  openSheet(sheetReview);
+  gradeInput.focus();
+});
+
+sheetReview.addEventListener('submit', (event) => {
+  event.preventDefault();
+  const text = $('#review-grade-input').value.trim().replace(',', '.');
+  const grade = text === '' ? null : Number(text);
+  if (grade !== null && !(grade >= 0 && grade <= 10)) {
+    showToast('A nota vai de 0 a 10.');
+    return;
+  }
+  annotator.updateReview({ grade, summary: $('#review-summary-input').value.trim(), reviewer: state.reviewer });
+  renderMarks();
+  openSheet(sheetMarks);
+  showToast('Avaliação salva. Use "Salvar" para mandar ao aluno.');
+});
+$('#review-cancel').addEventListener('click', () => {
+  renderMarks();
+  openSheet(sheetMarks);
+});
+
+applyReviewMode();
+
+// ---------------------------------------------------------------------------
 // Recentes: análises guardadas neste aparelho
 // ---------------------------------------------------------------------------
 function readRecent() {
@@ -536,7 +770,8 @@ function readRecent() {
 function describeRecent(item) {
   const count = item.annotations.length + (item.calibration ? 1 : 0);
   const when = new Date(item.savedAt).toLocaleDateString('pt-BR', { day: 'numeric', month: 'short' });
-  return `${count} ${count === 1 ? 'marcação' : 'marcações'}, ${when}`;
+  const reviewed = hasReviewContent(item.review) ? ', avaliada' : '';
+  return `${count} ${count === 1 ? 'marcação' : 'marcações'}${reviewed}, ${when}`;
 }
 
 function renderRecent() {
@@ -599,6 +834,10 @@ document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape') {
     if (openSheetElement) closeSheet();
     else annotator.cancelDraft();
+    return;
+  }
+  if (event.key === 'Enter' && state.tool === 'trajectory' && !openSheetElement && event.target.tagName !== 'INPUT') {
+    annotator.finishTrajectory();
     return;
   }
   if (analysisScreen.hidden || openSheetElement || event.target.tagName === 'INPUT') return;

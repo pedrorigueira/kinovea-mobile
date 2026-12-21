@@ -155,7 +155,7 @@ h1, h2 { margin: 0; }
   letter-spacing: -0.01em;
 }
 
-.list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 
 /* Passos numerados: aqui a ordem importa de verdade */
 .steps {
@@ -298,6 +298,21 @@ h1, h2 { margin: 0; }
   pointer-events: none; /* não atrapalha o desenho */
 }
 
+.stage-actions {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 12px;
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  pointer-events: none; /* só os botões recebem o toque; o resto do vídeo continua desenhável */
+}
+
+.stage-actions .pill { pointer-events: auto; min-height: 48px; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25); }
+.stage-actions .pill:disabled { opacity: 1; border-color: var(--surface); background: var(--surface); color: var(--ink-soft); }
+
 .stage-button {
   position: absolute;
   top: 10px;
@@ -403,11 +418,21 @@ h1, h2 { margin: 0; }
 .round-button.play svg { width: 30px; height: 30px; }
 .round-button:active { transform: scale(0.94); }
 
-/* Ferramentas: ícone redondo com o nome embaixo, como atalhos de app de banco */
+/* Ferramentas: ícone redondo com o nome embaixo, como atalhos de app de banco.
+   São mais ferramentas do que cabem na largura do celular: a fileira desliza para o lado. */
 .dock {
   display: flex;
-  margin: 4px -8px 0;
+  gap: 4px;
+  margin: 4px -16px 0;
+  padding: 0 28px 4px 12px; /* sobra à direita para a última ferramenta não ficar apagada */
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+  /* Some aos poucos na borda direita, mostrando que há mais ferramentas */
+  mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
 }
+
+.dock::-webkit-scrollbar { display: none; }
 
 
 .tool {
@@ -415,13 +440,15 @@ h1, h2 { margin: 0; }
   flex-direction: column;
   align-items: center;
   gap: 6px;
-  flex: 1 1 0;
+  flex: 0 0 72px;
   min-width: 0;
   padding: 0;
   border: 0;
   background: none;
   font-size: 0.75rem;
   font-weight: 600;
+  white-space: nowrap;
+  scroll-snap-align: start;
 }
 
 .tool span {
@@ -435,6 +462,7 @@ h1, h2 { margin: 0; }
 }
 
 .tool.active span { background: var(--primary); color: var(--primary-ink); }
+.tool-review span { box-shadow: inset 0 0 0 2px #c4b5fd; } /* ferramenta do avaliador */
 .tool.active { color: var(--primary); }
 .tool:focus-visible { outline: none; }
 .tool:focus-visible span { outline: 3px solid var(--primary); outline-offset: 2px; }
@@ -534,6 +562,81 @@ h1, h2 { margin: 0; }
 .list-row.danger { color: var(--danger); }
 .list-row.danger .row-icon { color: var(--danger); }
 
+/* Painel alto (Marcações): rola por dentro quando a lista é grande */
+.sheet-tall {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: 85dvh;
+  overflow-y: auto;
+}
+
+.sheet-tall .list-row,
+.sheet-tall .row-button { margin: 0; }
+
+.empty { margin: 0; color: var(--ink-soft); }
+
+.mark-row { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.mark-row .mark-go { flex: 1; min-width: 0; }
+.mark-value {
+  max-width: 40%;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mark-delete { color: var(--ink-soft); }
+
+/* Ícone da lista com a mesma cor do desenho no vídeo, para achar um no outro */
+.row-icon.mark-angle { box-shadow: inset 0 0 0 2px #f472b6; }
+.row-icon.mark-line { box-shadow: inset 0 0 0 2px #facc15; }
+.row-icon.mark-distance { box-shadow: inset 0 0 0 2px #38bdf8; }
+.row-icon.mark-calibration { box-shadow: inset 0 0 0 2px #22c55e; }
+.row-icon.mark-trajectory { box-shadow: inset 0 0 0 2px #fb923c; }
+.row-icon.mark-comment { box-shadow: inset 0 0 0 2px #c4b5fd; }
+
+/* Avaliação do professor: o cartão de destaque da lista */
+.review-card {
+  padding: 16px;
+  border-radius: var(--radius-control);
+  background: var(--primary);
+  color: var(--primary-ink);
+}
+
+.review-card .row-icon { background: rgba(255, 255, 255, 0.18); color: inherit; }
+.review-card .row-text span { color: inherit; opacity: 0.85; }
+.review-head { display: flex; align-items: center; gap: 14px; }
+.review-grade { font-family: var(--font-display); font-size: 2.4rem; font-weight: 750; line-height: 1; letter-spacing: -0.03em; }
+.review-summary { margin: 12px 0 0; white-space: pre-wrap; }
+
+.field-label { display: block; margin-top: 18px; font-weight: 650; }
+.field-label + .field { margin-top: 8px; }
+
+.field-area {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+  padding: 14px 16px;
+  border: 2px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  font: inherit;
+  resize: vertical;
+}
+
+.field-area:focus { outline: none; border-color: var(--primary); }
+
+.pill-wide {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 52px;
+}
+
 /* Interruptor (liga/desliga) */
 .switch {
   -webkit-appearance: none;
@@ -581,6 +684,9 @@ h1, h2 { margin: 0; }
   text-align: center;
   animation: toast-in 180ms ease;
 }
+
+/* Na tela de análise o aviso fica no alto, para não cobrir as ferramentas */
+#analysis:not([hidden]) ~ #toast { top: calc(72px + env(safe-area-inset-top)); bottom: auto; }
 
 @keyframes toast-in {
   from { opacity: 0; transform: translate(-50%, 8px); }
@@ -631,7 +737,7 @@ h1, h2 { margin: 0; }
   .round-button:not(.play),
   .tool span { background: var(--paper); }
 
-  .dock { flex-wrap: wrap; margin: 0; row-gap: 14px; }
+  .dock { flex-wrap: wrap; gap: 14px 0; margin: 0; padding: 0; overflow: visible; mask-image: none; }
   .tool { flex: 0 0 33.33%; }
 }
 
