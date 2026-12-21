@@ -16,7 +16,7 @@ import {
   totalFrames,
 } from './frames.js';
 import { createAnnotator } from './annotations.js';
-import { FORMAT, analysisFileName, buildAnalysis, parseAnalysis, storageKey } from './analysis.js';
+import { analysisFileName, buildAnalysis, parseAnalysis, scaleAnalysis, storageKey } from './analysis.js';
 import { fillIcons, icon } from './icons.js';
 import { describeMarks } from './summary.js';
 import { analysisToCsv } from './export.js';
@@ -122,6 +122,7 @@ const state = {
   // Avaliador liberado? Guardamos o hash da senha usada: se a senha mudar, pede de novo.
   reviewMode: localStorage.getItem('kinovea-reviewer-unlocked') === REVIEWER_PASSWORD_HASH,
   reviewer: localStorage.getItem('kinovea-reviewer') || '', // nome do avaliador
+  loadId: 0, // aumenta a cada vídeo aberto (ver openFile)
   startScreen: 'home', // tela para onde o "voltar" leva: 'home' ou 'reviewer'
 };
 
@@ -129,11 +130,31 @@ const state = {
 // Avisos rápidos (toast)
 // ---------------------------------------------------------------------------
 let toastTimer;
+// Avisos longos ficam mais tempo na tela (cerca de 1 segundo a cada 15 letras).
 function showToast(message) {
   toast.textContent = message;
   toast.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (toast.hidden = true), 2600);
+  toastTimer = setTimeout(() => (toast.hidden = true), Math.min(9000, Math.max(2600, message.length * 65)));
+}
+
+// Pergunta "tem certeza?" num painel. Devolve true se a pessoa confirmar.
+function confirmAction({ title, text, confirmLabel }) {
+  return new Promise((resolve) => {
+    let answered = false;
+    $('#confirm-title').textContent = title;
+    $('#confirm-text').textContent = text;
+    $('#confirm-ok').textContent = confirmLabel;
+    $('#confirm-ok').onclick = () => {
+      answered = true;
+      closeSheet();
+      resolve(true);
+    };
+    $('#confirm-cancel').onclick = closeSheet;
+    openSheet($('#sheet-confirm'), () => {
+      if (!answered) resolve(false);
+    });
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -232,13 +253,20 @@ const annotator = createAnnotator({
   getFps: () => state.captureFps,
   getReviewer: () => state.reviewer,
   askValue,
+  notify: showToast,
   onDraft: (draft) => {
     state.draft = draft;
     renderStageActions();
     updateUndoButton();
   },
   // Depois de cada ponto da trajetória, avança para o próximo quadro a marcar.
-  onTrajectoryPoint: () => goToFrame(state.currentFrame + state.trajectoryStep),
+  onTrajectoryPoint: () => {
+    if (state.currentFrame >= state.frameCount - 1) {
+      showToast('Fim do vídeo. Toque em "Concluir trajetória".');
+      return;
+    }
+    goToFrame(state.currentFrame + state.trajectoryStep);
+  },
   onTimer: (timer) => {
     const seconds = secondsBetween(timer.frame, timer.endFrame, state.captureFps);
     const jump = jumpHeightCm(seconds).toLocaleString('pt-BR', { maximumFractionDigits: 1 });
@@ -341,6 +369,7 @@ function onVideoFrame(_now, metadata) {
 }
 
 function goToFrame(index) {
+  if (!state.frameCount) return; // o vídeo ainda está carregando
   const clamped = Math.max(0, Math.min(index, state.frameCount - 1));
   video.pause();
   video.currentTime = seekTimeForFrame(clamped, state.fileFrameDuration);
@@ -432,6 +461,7 @@ function showScreen(name) {
 }
 
 async function openFile(file) {
+  annotator.finishTrajectory(); // guarda a trajetória em andamento do vídeo anterior
   if (state.objectUrl) URL.revokeObjectURL(state.objectUrl);
   state.objectUrl = URL.createObjectURL(file);
   state.file = { name: file.name, size: file.size };
@@ -445,13 +475,24 @@ async function openFile(file) {
   videoMeta.textContent = 'Preparando o vídeo...';
   showScreen('analysis');
 
+  // Se a pessoa abrir outro vídeo antes deste terminar de carregar, este carregamento para.
+  const loadId = ++state.loadId;
   await new Promise((resolve, reject) => {
-    video.onloadeddata = resolve;
-    video.onerror = () => reject(new Error('Este navegador não conseguiu abrir o vídeo.'));
+    const timer = setTimeout(() => reject(new Error('O vídeo demorou demais para abrir.')), 20000);
+    video.onloadeddata = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    video.onerror = () => {
+      clearTimeout(timer);
+      reject(new Error('Este navegador não conseguiu abrir o vídeo.'));
+    };
   });
+  if (loadId !== state.loadId) return;
   if (!video.videoWidth) throw new Error('Este navegador abriu o arquivo, mas não mostra a imagem do vídeo.');
 
   state.fileFrameDuration = await measureFrameDuration();
+  if (loadId !== state.loadId) return;
   state.frameCount = totalFrames(video.duration, state.fileFrameDuration);
   seek.max = String(state.frameCount - 1);
   frameTotal.textContent = String(state.frameCount);
@@ -477,9 +518,9 @@ async function openFile(file) {
   goToFrame(0);
 
   if (analysis) {
-    applyAnalysis(analysis);
+    const warning = applyAnalysis(analysis);
     autosave();
-    showToast(sameVideo(analysis) ? 'Análise recuperada' : `Análise de "${analysis.video?.name}" aplicada`);
+    showToast(warning || (sameVideo(analysis) ? 'Análise recuperada' : `Análise de "${analysis.video.name}" aplicada`));
   } else {
     setCaptureFps(state.captureFps);
     askCaptureFps(); // vídeo novo: confirma com quantos fps foi gravado
@@ -491,6 +532,8 @@ async function openVideoFile(file) {
     await openFile(file);
   } catch (error) {
     state.file = null;
+    video.removeAttribute('src'); // para de tentar tocar o arquivo que falhou
+    video.load();
     showScreen(state.startScreen);
     showHomeNotice(`${error.message} ${VIDEO_ERROR_HELP}`);
   }
@@ -503,6 +546,7 @@ fileInput.addEventListener('change', () => {
 });
 
 $('#back').addEventListener('click', () => {
+  annotator.finishTrajectory(); // uma trajetória em andamento não se perde ao sair
   video.pause();
   closeSheet();
   renderRecent();
@@ -551,12 +595,36 @@ function sameVideo(analysis) {
   return analysis.video?.name === state.file?.name && analysis.video?.size === state.file?.size;
 }
 
+// Aplica uma análise ao vídeo aberto. Devolve um aviso (texto) se algo não bate, ou ''.
 function applyAnalysis(analysis) {
-  if (analysis.captureFps) setCaptureFps(Number(analysis.captureFps));
+  const warnings = [];
+  const original = analysis.video;
+
+  // Outra resolução (o WhatsApp costuma diminuir o vídeo): ajusta os pontos.
+  if (original.width && original.height && video.videoWidth && original.width !== video.videoWidth) {
+    analysis = scaleAnalysis(analysis, video.videoWidth / original.width, video.videoHeight / original.height);
+    warnings.push(`O vídeo está em ${video.videoWidth}x${video.videoHeight} e o original era ${original.width}x${original.height}. As marcações foram ajustadas.`);
+  }
+  // Quantidade de quadros diferente: o vídeo foi recomprimido e pode ter perdido quadros.
+  if (original.frameCount && Math.abs(original.frameCount - state.frameCount) > 2) {
+    warnings.push(
+      `Este vídeo tem ${state.frameCount} quadros e o original tinha ${original.frameCount}. ` +
+        'Ele pode ter sido comprimido: peça para mandar como documento, não como vídeo.',
+    );
+  }
+
+  setCaptureFps(analysis.captureFps);
   lastCalibrationCm = analysis.calibration?.cm ?? null; // não avisa "calibrado" ao abrir
   annotator.load(analysis);
   updateUndoButton();
   showFrameAt(seekTimeForFrame(state.currentFrame, state.fileFrameDuration));
+  return warnings.join(' ');
+}
+
+// Há algo marcado no vídeo aberto? (para não apagar trabalho sem perguntar)
+function hasWork() {
+  const drawing = annotator.serialize();
+  return drawing.annotations.length > 0 || Boolean(drawing.calibration) || hasReviewContent(drawing.review) || (drawing.review?.comments.length ?? 0) > 0;
 }
 
 // Baixa a análise como .json (no Android vai para Downloads), para mandar ao professor.
@@ -591,9 +659,19 @@ async function openAnalysisFile(file) {
     return;
   }
   closeSheet();
-  applyAnalysis(analysis);
+  if (
+    hasWork() &&
+    !(await confirmAction({
+      title: 'Trocar as marcações?',
+      text: 'As marcações deste vídeo serão substituídas pelas do arquivo. Se quiser guardar as atuais, cancele e toque em Salvar antes.',
+      confirmLabel: 'Trocar',
+    }))
+  ) {
+    return;
+  }
+  const warning = applyAnalysis(analysis);
   autosave();
-  showToast(sameVideo(analysis) ? 'Análise aberta' : `Atenção: esta análise é do vídeo "${analysis.video?.name}"`);
+  showToast(warning || (sameVideo(analysis) ? 'Análise aberta' : `Atenção: esta análise é do vídeo "${analysis.video.name}"`));
 }
 
 for (const input of analysisInputs) {
@@ -611,9 +689,9 @@ $('#more').addEventListener('click', () => openSheet(sheetMore));
 showAllSwitch.addEventListener('change', () => annotator.setShowAll(showAllSwitch.checked));
 $('#change-fps').addEventListener('click', askCaptureFps);
 $('#clear-frame').addEventListener('click', () => {
-  annotator.clearFrame();
+  const count = annotator.clearFrame();
   closeSheet();
-  showToast('Desenhos deste quadro apagados');
+  showToast(count ? 'Desenhos deste quadro apagados. Para voltar, toque em desfazer.' : 'Não há desenhos neste quadro.');
 });
 
 // ---------------------------------------------------------------------------
@@ -630,12 +708,19 @@ const MARK_ICONS = {
   comment: 'comment',
 };
 
+// Nota abaixo de 6 aparece em vermelho; de 6 para cima, na cor do app.
+function isLowGrade(grade) {
+  return grade !== null && grade !== undefined && grade < 6;
+}
+
 function formatGrade(grade) {
   return grade.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
 }
 
 function hasReviewContent(review) {
-  return Boolean(review && (review.grade !== null && review.grade !== undefined || review.summary));
+  if (!review) return false;
+  const hasGrade = review.grade !== null && review.grade !== undefined;
+  return hasGrade || Boolean(review.summary);
 }
 
 function renderMarks() {
@@ -664,7 +749,7 @@ function renderMarks() {
     li.querySelector('.mark-delete').addEventListener('click', () => {
       annotator.remove(mark.id);
       renderMarks();
-      showToast('Marcação apagada');
+      showToast('Marcação apagada. Para voltar, toque em desfazer.');
     });
     list.append(li);
   }
@@ -673,6 +758,7 @@ function renderMarks() {
   const review = analysis.review;
   const showReview = hasReviewContent(review);
   $('#review-card').hidden = !showReview;
+  $('#review-card').classList.toggle('is-low', showReview && isLowGrade(review.grade));
   if (showReview) {
     const hasGrade = review.grade !== null && review.grade !== undefined;
     $('#review-title').textContent = 'Avaliação';
@@ -694,6 +780,7 @@ $('#marks').addEventListener('click', () => {
 
 // Planilha para abrir no Excel ou Google Planilhas. O "\ufeff" no começo faz o Excel ler os acentos.
 $('#export-csv').addEventListener('click', () => {
+  annotator.finishTrajectory();
   const csv = analysisToCsv(currentAnalysis());
   const name = analysisFileName(state.file.name).replace('.analise.json', '.medicoes.csv');
   downloadFile(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }), name);
@@ -796,6 +883,7 @@ function renderReviewerList() {
     button.querySelector('strong').textContent = item.video.name;
     button.querySelector('.row-text span').textContent = reviewed ? 'Avaliado' : 'Sem avaliação';
     button.querySelector('.mark-value').textContent = hasGrade ? formatGrade(item.review.grade) : '';
+    button.querySelector('.mark-value').classList.add(isLowGrade(item.review?.grade) ? 'grade-low' : 'grade');
     button.addEventListener('click', () => {
       showHomeNotice(`Escolha o vídeo "${item.video.name}". As marcações e a avaliação voltam sozinhas.`);
       $('#reviewer-files').click();
@@ -846,8 +934,7 @@ function readRecent(limit = 5) {
     const key = localStorage.key(i);
     if (!key.startsWith('kinovea-analysis:')) continue;
     try {
-      const data = JSON.parse(localStorage.getItem(key));
-      if (data?.format === FORMAT) items.push(data);
+      items.push(parseAnalysis(localStorage.getItem(key)));
     } catch {
       // ignora registros estragados
     }

@@ -43,6 +43,7 @@ export function createAnnotator({
   onDraft,
   onTrajectoryPoint,
   onTimer,
+  notify, // mostra um aviso curto para a pessoa (toast)
 }) {
   const ctx = canvas.getContext('2d');
 
@@ -54,19 +55,29 @@ export function createAnnotator({
   let draft = null; // desenho em andamento: { type, points, hover } ou { type: 'timer', start }
   let pointerStart = null; // onde o dedo encostou, para saber se foi toque ou arraste
   let grabbed = null; // ponto sendo arrastado na ferramenta "Navegar"
-  let history = []; // o que foi criado nesta sessão, para o "desfazer"
+  let grabbedFrom = null; // onde o ponto estava antes de arrastar
+  // Tudo o que foi feito nesta sessão, para o "desfazer". Cada item diz como voltar atrás:
+  //   { kind: 'add', id }                       criou uma marcação
+  //   { kind: 'calibration', previous }         calibrou (previous = calibração anterior ou null)
+  //   { kind: 'remove', items: [...] }          apagou uma ou mais marcações
+  //   { kind: 'move', point, x, y }             arrastou um ponto (x, y = onde ele estava)
+  let history = [];
 
   // --- Conversão entre tela e vídeo ---
   function rect() {
     return contentRect(canvas.clientWidth, canvas.clientHeight, video.videoWidth, video.videoHeight);
   }
 
+  // Ponto do dedo em pixels do vídeo. Um toque na faixa preta vai para a borda da imagem,
+  // para nenhum ponto ficar fora do vídeo.
   function toVideoPoint(event) {
     const box = canvas.getBoundingClientRect();
     const r = rect();
+    const x = (event.clientX - box.left - r.x) / r.scale;
+    const y = (event.clientY - box.top - r.y) / r.scale;
     return {
-      x: (event.clientX - box.left - r.x) / r.scale,
-      y: (event.clientY - box.top - r.y) / r.scale,
+      x: Math.min(Math.max(x, 0), video.videoWidth),
+      y: Math.min(Math.max(y, 0), video.videoHeight),
     };
   }
 
@@ -270,6 +281,7 @@ export function createAnnotator({
     if (tool === 'none') {
       grabbed = findPoint(event);
       if (grabbed) {
+        grabbedFrom = { x: grabbed.x, y: grabbed.y };
         video.pause();
         canvas.setPointerCapture(event.pointerId);
       }
@@ -323,8 +335,12 @@ export function createAnnotator({
 
   canvas.addEventListener('pointerup', async (event) => {
     if (grabbed) {
+      // Só conta como mudança se o ponto saiu do lugar (um toque simples não entra no "desfazer").
+      if (grabbed.x !== grabbedFrom.x || grabbed.y !== grabbedFrom.y) {
+        history.push({ kind: 'move', point: grabbed, ...grabbedFrom });
+        changed();
+      }
       grabbed = null;
-      changed();
       return;
     }
     const start = pointerStart;
@@ -353,11 +369,14 @@ export function createAnnotator({
 
     if (done.type === 'calibration') {
       const answer = await askValue({ title: 'Quanto mede a referência?', type: 'number', placeholder: 'Ex.: 100', suffix: 'cm' });
+      if (answer === null) return redraw(); // cancelou
       const cm = Number(String(answer).replace(',', '.'));
-      if (cm > 0) {
+      if (Number.isFinite(cm) && cm > 0) {
+        history.push({ kind: 'calibration', previous: data.calibration });
         data.calibration = { frame: getFrame(), points: done.points, cm };
-        history.push('calibration');
         changed();
+      } else {
+        notify?.('Digite só o número em centímetros, como 100. Marque a referência de novo.');
       }
       redraw();
       return;
@@ -368,7 +387,7 @@ export function createAnnotator({
   function addAnnotation(annotation) {
     const id = newId();
     data.annotations.push({ id, frame: getFrame(), ...annotation });
-    history.push(id);
+    history.push({ kind: 'add', id });
     changed();
   }
 
@@ -394,7 +413,7 @@ export function createAnnotator({
     if (points.length >= 2) {
       const id = newId();
       data.annotations.push({ id, type: 'trajectory', frame: points[0].frame, points });
-      history.push(id);
+      history.push({ kind: 'add', id });
       changed();
     } else {
       redraw();
@@ -416,7 +435,7 @@ export function createAnnotator({
     draftChanged();
     const timer = { id: newId(), type: 'timer', frame: start, endFrame: end, points: [] };
     data.annotations.push(timer);
-    history.push(timer.id);
+    history.push({ kind: 'add', id: timer.id });
     changed();
     onTimer?.(timer);
   }
@@ -432,7 +451,7 @@ export function createAnnotator({
   function addComment(point, text) {
     const id = newId();
     ensureReview().comments.push({ id, frame: getFrame(), points: [point], text });
-    history.push(id);
+    history.push({ kind: 'add', id });
     changed();
   }
 
@@ -478,20 +497,48 @@ export function createAnnotator({
     redraw();
   }
 
-  // Apaga uma marcação pelo id ('calibration' apaga a calibração).
+  // Tira marcações e devolve o que saiu, com a posição, para o "desfazer" poder pôr de volta.
+  function takeOut(shouldRemove) {
+    const items = [];
+    if (data.calibration && shouldRemove({ ...data.calibration, id: 'calibration', type: 'calibration' })) {
+      items.push({ list: 'calibration', item: data.calibration });
+      data.calibration = null;
+    }
+    data.annotations = data.annotations.filter((a, index) => {
+      if (!shouldRemove(a)) return true;
+      items.push({ list: 'annotations', item: a, index });
+      return false;
+    });
+    if (data.review) {
+      data.review.comments = comments().filter((c, index) => {
+        if (!shouldRemove({ ...c, type: 'comment' })) return true;
+        items.push({ list: 'comments', item: c, index });
+        return false;
+      });
+    }
+    return items;
+  }
+
+  function putBack(items) {
+    for (const { list, item, index } of [...items].reverse()) {
+      if (list === 'calibration') data.calibration = item;
+      else if (list === 'annotations') data.annotations.splice(Math.min(index, data.annotations.length), 0, item);
+      else ensureReview().comments.splice(Math.min(index, comments().length), 0, item);
+    }
+  }
+
+  // Apaga uma marcação pelo id ('calibration' apaga a calibração). Dá para desfazer.
   function remove(id) {
-    if (id === 'calibration') data.calibration = null;
-    data.annotations = data.annotations.filter((a) => a.id !== id);
-    if (data.review) data.review.comments = comments().filter((c) => c.id !== id);
-    history = history.filter((h) => h !== id);
+    const items = takeOut((item) => item.id === id);
+    if (items.length) history.push({ kind: 'remove', items });
     changed();
   }
 
   function canUndo() {
-    return Boolean(draft) || history.length > 0 || data.annotations.length > 0;
+    return Boolean(draft) || history.length > 0;
   }
 
-  // Desfaz: primeiro o desenho em andamento (ou o último ponto da trajetória), depois o que foi criado por último.
+  // Desfaz: primeiro o desenho em andamento (ou o último ponto da trajetória), depois a última ação.
   function undo() {
     if (draft?.type === 'trajectory' && draft.points.length > 1) {
       draft.points.pop();
@@ -499,20 +546,25 @@ export function createAnnotator({
       return redraw();
     }
     if (draft) return cancelDraft();
-    const id = history.pop() ?? data.annotations.at(-1)?.id;
-    if (id) remove(id);
+    const last = history.pop();
+    if (!last) return;
+    if (last.kind === 'add') takeOut((item) => item.id === last.id);
+    else if (last.kind === 'calibration') data.calibration = last.previous;
+    else if (last.kind === 'remove') putBack(last.items);
+    else if (last.kind === 'move') Object.assign(last.point, { x: last.x, y: last.y });
+    changed();
   }
 
+  // Apaga o que aparece neste quadro (trajetórias e cronômetros que passam por ele também). Dá para desfazer.
   function clearFrame() {
     const frame = getFrame();
-    // Apaga o que aparece neste quadro (trajetórias e cronômetros que passam por ele também).
-    data.annotations = data.annotations.filter((a) => {
-      const [start, end] = frameRange(a);
-      return frame < start || frame > end;
+    const items = takeOut((item) => {
+      const [start, end] = frameRange(item);
+      return frame >= start && frame <= end;
     });
-    if (data.calibration && data.calibration.frame === frame) data.calibration = null;
-    if (data.review) data.review.comments = comments().filter((c) => c.frame !== frame);
+    if (items.length) history.push({ kind: 'remove', items });
     changed();
+    return items.length;
   }
 
   function setShowAll(value) {

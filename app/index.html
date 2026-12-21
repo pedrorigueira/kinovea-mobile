@@ -2,7 +2,8 @@
 <html lang="pt-BR">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <!-- interactive-widget: quando o teclado abre, a tela encolhe e o painel de baixo sobe junto -->
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
     <meta name="theme-color" content="#F2F3F5" />
     <title>Kinovea Mobile</title>
     <link rel="manifest" href="./manifest.webmanifest" />
@@ -71,7 +72,7 @@
           </li>
           <li>
             <strong>Mande para o professor</strong>
-            <span>Toque em Salvar e envie o arquivo junto com o vídeo. A avaliação volta pelo mesmo arquivo.</span>
+            <span>Toque em Salvar e envie o arquivo junto com o vídeo. No WhatsApp, mande os dois como Documento: como vídeo, ele é comprimido e perde quadros.</span>
           </li>
         </ol>
       </section>
@@ -293,6 +294,16 @@
         <button type="submit" class="pill pill-primary">Salvar avaliação</button>
       </div>
     </form>
+
+    <!-- Confirmação antes de substituir trabalho -->
+    <section id="sheet-confirm" class="sheet" role="alertdialog" aria-labelledby="confirm-title" aria-describedby="confirm-text" hidden>
+      <h2 id="confirm-title"></h2>
+      <p id="confirm-text"></p>
+      <div class="sheet-actions">
+        <button type="button" id="confirm-cancel" class="pill">Cancelar</button>
+        <button type="button" id="confirm-ok" class="pill pill-primary"></button>
+      </div>
+    </section>
 
     <!-- Senha da área do avaliador -->
     <form id="sheet-password" class="sheet" role="dialog" aria-labelledby="password-title" hidden>

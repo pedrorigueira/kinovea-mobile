@@ -70,3 +70,47 @@ test('nome do arquivo da análise', () => {
   assert.equal(analysisFileName('salto.mp4'), 'salto.analise.json');
   assert.equal(analysisFileName('20261220_salto.final.mov'), '20261220_salto.final.analise.json');
 });
+
+// --- Arquivos estragados não podem travar o app ---
+import { sanitizeAnalysis, scaleAnalysis } from './analysis.js';
+
+test('sanitizeAnalysis descarta desenhos estragados e mantém os bons', () => {
+  const clean = sanitizeAnalysis({
+    format: 'kinovea-mobile-analysis',
+    version: 1,
+    captureFps: 'abc',
+    video: null,
+    calibration: { frame: 0, points: [{ x: 1, y: 1 }, { x: 1, y: 1 }], cm: 100 },
+    annotations: [
+      { id: 'ok', type: 'angle', frame: 3, points: [{ x: 0, y: 0 }, { x: 1, y: 1 }, { x: 2, y: 0 }] },
+      { id: 'faltando', type: 'angle', frame: 3, points: [{ x: 0, y: 0 }] },
+      { id: 'quadro', type: 'line', frame: -1, points: [{ x: 0, y: 0 }, { x: 1, y: 1 }] },
+      { id: 'nan', type: 'line', frame: 1, points: [{ x: 'a', y: 0 }, { x: 1, y: 1 }] },
+      { type: 'text', frame: 2, points: [{ x: 5, y: 5 }], text: 'sem id' },
+      { id: 'tempo', type: 'timer', frame: 50, endFrame: 10 },
+      'lixo',
+      null,
+    ],
+    review: { reviewer: 'Ana', grade: 15, comments: [{ frame: 1, points: [{ x: 1, y: 1 }], text: 'ok' }, { frame: 1 }] },
+  });
+  assert.equal(clean.captureFps, 240);
+  assert.equal(clean.video.name, 'vídeo sem nome');
+  assert.equal(clean.calibration, null); // referência de tamanho zero
+  assert.deepEqual(clean.annotations.map((a) => a.id), ['ok', 'importado-4', 'tempo']);
+  assert.deepEqual([clean.annotations[2].frame, clean.annotations[2].endFrame], [10, 50]);
+  assert.equal(clean.review.grade, null); // nota fora de 0 a 10
+  assert.equal(clean.review.comments.length, 1);
+});
+
+test('scaleAnalysis ajusta os pontos para outra resolução', () => {
+  const a = sanitizeAnalysis({
+    format: 'kinovea-mobile-analysis',
+    version: 2,
+    calibration: { frame: 0, points: [{ x: 0, y: 0 }, { x: 300, y: 0 }], cm: 100 },
+    annotations: [{ id: 'd', type: 'distance', frame: 0, points: [{ x: 300, y: 150 }, { x: 600, y: 150 }] }],
+    review: null,
+  });
+  const b = scaleAnalysis(a, 2 / 3, 2 / 3);
+  assert.deepEqual(b.annotations[0].points[1], { x: 400, y: 100 });
+  assert.equal(a.annotations[0].points[1].x, 600); // o original não muda
+});
