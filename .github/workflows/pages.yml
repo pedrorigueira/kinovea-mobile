@@ -34,6 +34,9 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+        env:
+          # Senha da área do avaliador (segredo do repositório). Só o hash dela vai para o site.
+          REVIEWER_PASSWORD: ${{ secrets.REVIEWER_PASSWORD }}
       - uses: actions/upload-pages-artifact@v5
         if: github.event_name != 'pull_request'
         with:

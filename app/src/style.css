@@ -744,3 +744,27 @@ h1, h2 { margin: 0; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ===================== Área do avaliador ===================== */
+.reviewer-entry { margin-top: 32px; }
+
+.reviewer .brand .icon-button { margin-left: -10px; }
+
+.reviewer .home-title { margin-top: 28px; margin-bottom: 8px; }
+
+.reviewer-who { margin: 0 0 24px; color: var(--ink-soft); }
+.reviewer-who strong { color: var(--ink); }
+
+.link-button {
+  padding: 4px 2px;
+  border: 0;
+  background: none;
+  color: var(--primary);
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.reviewer #reviewer-logout { margin-top: 36px; }
+
+.sheet > .field-error { margin: 10px 0 0; color: var(--danger); font-weight: 600; }

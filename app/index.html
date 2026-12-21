@@ -6,7 +6,12 @@
     <meta name="theme-color" content="#F2F3F5" />
     <title>Kinovea Mobile</title>
     <link rel="manifest" href="./manifest.webmanifest" />
+    <!-- Ícone em todos os lugares: aba do navegador, tela inicial do Android e do iPhone -->
     <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <link rel="icon" href="./favicon-32.png" type="image/png" sizes="32x32" />
+    <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-title" content="Kinovea" />
+    <meta name="application-name" content="Kinovea Mobile" />
   </head>
   <body>
     <!-- Aparece enquanto um arquivo é arrastado para a janela (no PC) -->
@@ -76,6 +81,75 @@
         Os vídeos ficam no seu aparelho. Nada é enviado para a internet.
       </p>
       <p class="fineprint desktop-only">No computador, arraste o vídeo e a análise para esta janela.</p>
+
+      <button id="open-reviewer" class="row-button reviewer-entry">
+        <span class="row-icon" data-icon="lock"></span>
+        <span class="row-text">
+          <strong>Área do avaliador</strong>
+          <span>Para professores, com senha</span>
+        </span>
+      </button>
+    </main>
+
+    <!-- ===================== Área do avaliador ===================== -->
+    <main id="reviewer" class="home reviewer" hidden>
+      <header class="brand">
+        <button id="reviewer-home" class="icon-button" aria-label="Voltar ao início" data-icon="back"></button>
+        <img src="./icon.svg" alt="" width="32" height="32" />
+        <span>Kinovea Mobile</span>
+      </header>
+
+      <h1 class="home-title">Área do avaliador</h1>
+      <p class="reviewer-who">
+        Avaliando como <strong id="reviewer-name"></strong>.
+        <button id="reviewer-rename" class="link-button">Trocar nome</button>
+      </p>
+
+      <label class="open-card">
+        <span class="open-card-icon" data-icon="video"></span>
+        <span class="open-card-text">
+          <strong>Abrir trabalho do aluno</strong>
+          <span>Escolha o vídeo e o arquivo .analise.json juntos</span>
+        </span>
+        <input id="reviewer-files" type="file" accept="video/*,.json,application/json" multiple hidden />
+      </label>
+
+      <p id="reviewer-notice" class="notice" role="status" hidden></p>
+
+      <section id="reviewer-recent" class="block" hidden>
+        <h2>Trabalhos neste aparelho</h2>
+        <ul id="reviewer-list" class="list"></ul>
+      </section>
+
+      <section class="block">
+        <h2>Como avaliar</h2>
+        <ol class="steps">
+          <li>
+            <strong>Abra o trabalho</strong>
+            <span>Escolha o vídeo e a análise que o aluno mandou. No computador, pode arrastar os dois para a janela.</span>
+          </li>
+          <li>
+            <strong>Comente no vídeo</strong>
+            <span>Use a ferramenta Comentar no quadro exato do que quer apontar.</span>
+          </li>
+          <li>
+            <strong>Dê nota e parecer</strong>
+            <span>Em Marcações, toque em Dar nota e parecer.</span>
+          </li>
+          <li>
+            <strong>Devolva ao aluno</strong>
+            <span>Toque em Salvar e mande o arquivo de volta. O aluno vê a avaliação em Marcações.</span>
+          </li>
+        </ol>
+      </section>
+
+      <button id="reviewer-logout" class="row-button">
+        <span class="row-icon" data-icon="lock"></span>
+        <span class="row-text">
+          <strong>Sair da área do avaliador</strong>
+          <span>Pede a senha de novo na próxima vez</span>
+        </span>
+      </button>
     </main>
 
     <!-- ===================== Tela de análise ===================== -->
@@ -220,15 +294,22 @@
       </div>
     </form>
 
+    <!-- Senha da área do avaliador -->
+    <form id="sheet-password" class="sheet" role="dialog" aria-labelledby="password-title" hidden>
+      <h2 id="password-title">Senha do avaliador</h2>
+      <p>Peça a senha ao responsável pelo projeto.</p>
+      <div class="field">
+        <input id="password-input" type="password" autocomplete="current-password" aria-describedby="password-error" />
+      </div>
+      <p id="password-error" class="field-error" role="alert" hidden>Senha incorreta. Confira maiúsculas e minúsculas.</p>
+      <div class="sheet-actions">
+        <button type="button" id="password-cancel" class="pill">Cancelar</button>
+        <button type="submit" class="pill pill-primary">Entrar</button>
+      </div>
+    </form>
+
     <section id="sheet-more" class="sheet" role="dialog" aria-label="Mais opções" hidden>
       <ul class="list">
-        <li>
-          <label class="list-row">
-            <span class="row-icon" data-icon="person"></span>
-            <span class="row-text"><strong>Modo avaliador</strong><span id="reviewer-status">Para professores: comentar, dar nota e parecer</span></span>
-            <input type="checkbox" id="review-mode" class="switch" />
-          </label>
-        </li>
         <li>
           <label class="list-row">
             <span class="row-icon" data-icon="layers"></span>

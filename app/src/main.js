@@ -21,6 +21,11 @@ import { fillIcons, icon } from './icons.js';
 import { describeMarks } from './summary.js';
 import { analysisToCsv } from './export.js';
 import { jumpHeightCm, secondsBetween } from './kinematics.js';
+import { checkPassword } from './password.js';
+
+// Hash da senha do avaliador, colocado aqui pelo vite.config.js na hora de compilar.
+// eslint-disable-next-line no-undef
+const REVIEWER_PASSWORD_HASH = __REVIEWER_PASSWORD_HASH__;
 
 fillIcons();
 
@@ -63,7 +68,9 @@ const sheetReview = $('#sheet-review');
 const stageActions = $('#stage-actions');
 const stageStep = $('#stage-step');
 const stageAction = $('#stage-action');
-const reviewModeSwitch = $('#review-mode');
+const reviewerScreen = $('#reviewer');
+const reviewerNotice = $('#reviewer-notice');
+const sheetPassword = $('#sheet-password');
 const askLabel = $('#ask-label');
 const askInput = $('#ask-input');
 const askSuffix = $('#ask-suffix');
@@ -112,8 +119,10 @@ const state = {
   tool: 'none',
   trajectoryStep: 4,
   draft: null, // desenho em andamento que pede botão no vídeo (trajetória ou cronômetro)
-  reviewMode: localStorage.getItem('kinovea-review-mode') === '1', // modo avaliador ligado?
+  // Avaliador liberado? Guardamos o hash da senha usada: se a senha mudar, pede de novo.
+  reviewMode: localStorage.getItem('kinovea-reviewer-unlocked') === REVIEWER_PASSWORD_HASH,
   reviewer: localStorage.getItem('kinovea-reviewer') || '', // nome do avaliador
+  startScreen: 'home', // tela para onde o "voltar" leva: 'home' ou 'reviewer'
 };
 
 // ---------------------------------------------------------------------------
@@ -417,7 +426,9 @@ fpsChip.addEventListener('click', askCaptureFps);
 // ---------------------------------------------------------------------------
 function showScreen(name) {
   home.hidden = name !== 'home';
+  reviewerScreen.hidden = name !== 'reviewer';
   analysisScreen.hidden = name !== 'analysis';
+  window.scrollTo(0, 0);
 }
 
 async function openFile(file) {
@@ -480,7 +491,7 @@ async function openVideoFile(file) {
     await openFile(file);
   } catch (error) {
     state.file = null;
-    showScreen('home');
+    showScreen(state.startScreen);
     showHomeNotice(`${error.message} ${VIDEO_ERROR_HELP}`);
   }
 }
@@ -495,13 +506,17 @@ $('#back').addEventListener('click', () => {
   video.pause();
   closeSheet();
   renderRecent();
+  renderReviewerList();
   homeNotice.hidden = true;
-  showScreen('home');
+  reviewerNotice.hidden = true;
+  showScreen(state.startScreen);
 });
 
+// Aviso na tela de início (ou na área do avaliador, se é dela que a pessoa veio).
 function showHomeNotice(message) {
-  homeNotice.textContent = message;
-  homeNotice.hidden = false;
+  const notice = state.startScreen === 'reviewer' ? reviewerNotice : homeNotice;
+  notice.textContent = message;
+  notice.hidden = false;
 }
 
 // ---------------------------------------------------------------------------
@@ -686,38 +701,111 @@ $('#export-csv').addEventListener('click', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Modo avaliador (professor): comentários no vídeo, nota e parecer
+// Área do avaliador (professor), protegida por senha
 // ---------------------------------------------------------------------------
+// Com a área liberada, a análise ganha a ferramenta "Comentar" e o botão "Dar nota e parecer".
 function applyReviewMode() {
-  reviewModeSwitch.checked = state.reviewMode;
   for (const button of document.querySelectorAll('.tool-review')) button.hidden = !state.reviewMode;
-  $('#reviewer-status').textContent = state.reviewMode
-    ? `Avaliando como ${state.reviewer}`
-    : 'Para professores: comentar, dar nota e parecer';
+  $('#reviewer-name').textContent = state.reviewer;
   if (!state.reviewMode && state.tool === 'comment') selectTool('none');
 }
 
-reviewModeSwitch.addEventListener('change', async () => {
-  if (reviewModeSwitch.checked) {
-    const name = await askValue({
-      title: 'Qual é o seu nome?',
-      placeholder: 'Ex.: Prof.ª Ana',
-      value: state.reviewer,
-    });
-    if (!name) {
-      reviewModeSwitch.checked = false;
-      return;
-    }
-    state.reviewer = name;
-    state.reviewMode = true;
-    localStorage.setItem('kinovea-reviewer', name);
-    showToast('Modo avaliador ligado. Use "Comentar" e as Marcações.');
-  } else {
-    state.reviewMode = false;
-  }
-  localStorage.setItem('kinovea-review-mode', state.reviewMode ? '1' : '0');
+async function askReviewerName() {
+  const name = await askValue({ title: 'Qual é o seu nome?', placeholder: 'Ex.: Prof.ª Ana', value: state.reviewer });
+  if (!name) return false;
+  state.reviewer = name;
+  localStorage.setItem('kinovea-reviewer', name);
   applyReviewMode();
+  return true;
+}
+
+async function enterReviewerArea() {
+  if (!state.reviewer && !(await askReviewerName())) return; // sem nome, não entra
+  state.startScreen = 'reviewer';
+  homeNotice.hidden = true;
+  applyReviewMode();
+  renderReviewerList();
+  showScreen('reviewer');
+}
+
+$('#open-reviewer').addEventListener('click', () => {
+  if (state.reviewMode) {
+    enterReviewerArea();
+    return;
+  }
+  $('#password-input').value = '';
+  $('#password-error').hidden = true;
+  openSheet(sheetPassword);
+  $('#password-input').focus();
 });
+
+sheetPassword.addEventListener('submit', (event) => {
+  event.preventDefault();
+  if (!checkPassword($('#password-input').value, REVIEWER_PASSWORD_HASH)) {
+    $('#password-error').hidden = false;
+    $('#password-input').select();
+    return;
+  }
+  localStorage.setItem('kinovea-reviewer-unlocked', REVIEWER_PASSWORD_HASH);
+  state.reviewMode = true;
+  closeSheet();
+  enterReviewerArea();
+});
+$('#password-cancel').addEventListener('click', closeSheet);
+
+$('#reviewer-home').addEventListener('click', () => {
+  state.startScreen = 'home';
+  renderRecent();
+  showScreen('home');
+});
+
+$('#reviewer-rename').addEventListener('click', askReviewerName);
+
+$('#reviewer-logout').addEventListener('click', () => {
+  localStorage.removeItem('kinovea-reviewer-unlocked');
+  state.reviewMode = false;
+  state.startScreen = 'home';
+  applyReviewMode();
+  renderRecent();
+  showScreen('home');
+  showToast('Você saiu da área do avaliador');
+});
+
+$('#reviewer-files').addEventListener('change', async (event) => {
+  const files = [...event.target.files];
+  event.target.value = '';
+  reviewerNotice.hidden = true;
+  await openFiles(files);
+});
+
+// Trabalhos já abertos neste aparelho, com a nota quando houver.
+function renderReviewerList() {
+  const items = readRecent(20);
+  $('#reviewer-recent').hidden = items.length === 0;
+  const list = $('#reviewer-list');
+  list.innerHTML = '';
+  for (const item of items) {
+    const reviewed = hasReviewContent(item.review);
+    const hasGrade = reviewed && item.review.grade !== null && item.review.grade !== undefined;
+    const li = document.createElement('li');
+    const button = document.createElement('button');
+    button.className = 'list-row';
+    button.innerHTML =
+      `<span class="row-icon">${icon(reviewed ? 'check' : 'clock')}</span>` +
+      '<span class="row-text"><strong></strong><span></span></span><span class="mark-value"></span>';
+    button.querySelector('strong').textContent = item.video.name;
+    button.querySelector('.row-text span').textContent = reviewed ? 'Avaliado' : 'Sem avaliação';
+    button.querySelector('.mark-value').textContent = hasGrade ? formatGrade(item.review.grade) : '';
+    button.addEventListener('click', () => {
+      showHomeNotice(`Escolha o vídeo "${item.video.name}". As marcações e a avaliação voltam sozinhas.`);
+      $('#reviewer-files').click();
+    });
+    li.append(button);
+    list.append(li);
+  }
+}
+
+applyReviewMode();
 
 $('#edit-review').addEventListener('click', () => {
   const review = annotator.serialize().review;
@@ -752,7 +840,7 @@ applyReviewMode();
 // ---------------------------------------------------------------------------
 // Recentes: análises guardadas neste aparelho
 // ---------------------------------------------------------------------------
-function readRecent() {
+function readRecent(limit = 5) {
   const items = [];
   for (let i = 0; i < localStorage.length; i++) {
     const key = localStorage.key(i);
@@ -764,7 +852,7 @@ function readRecent() {
       // ignora registros estragados
     }
   }
-  return items.sort((a, b) => String(b.savedAt).localeCompare(String(a.savedAt))).slice(0, 5);
+  return items.sort((a, b) => String(b.savedAt).localeCompare(String(a.savedAt))).slice(0, limit);
 }
 
 function describeRecent(item) {
@@ -818,14 +906,18 @@ document.addEventListener('drop', async (event) => {
   event.preventDefault();
   dragDepth = 0;
   dropOverlay.hidden = true;
-  const files = [...event.dataTransfer.files];
+  await openFiles([...event.dataTransfer.files]);
+});
+
+// Abre um vídeo e/ou uma análise juntos (arrastando no PC ou escolhendo vários na área do avaliador).
+async function openFiles(files) {
   const videoFile = files.find(isVideoFile);
   const analysisFile = files.find(isAnalysisFile);
   if (analysisFile && videoFile) state.file = null; // a análise espera o vídeo novo
   if (analysisFile) await openAnalysisFile(analysisFile);
   if (videoFile) await openVideoFile(videoFile);
-  if (!videoFile && !analysisFile) showHomeNotice('Arraste um vídeo ou um arquivo .analise.json.');
-});
+  if (!videoFile && !analysisFile) showHomeNotice('Escolha um vídeo e/ou um arquivo .analise.json.');
+}
 
 // ---------------------------------------------------------------------------
 // Teclado (PC)
