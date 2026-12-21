@@ -2,21 +2,26 @@
 
 Análise de movimento em vídeo no celular, gratuita e de código aberto, para alunos e professores de Educação Física de universidades públicas. Projeto de pesquisa da UERJ, inspirado no [Kinovea](https://www.kinovea.org/).
 
-**Status:** Fases 1 e 2 prontas (player quadro a quadro, desenho e medição). Primeiro alvo: Android; iOS depois.
+**Status:** player quadro a quadro, desenho e medição, revisão no PC e os recursos da Fase 4 (trajetória com velocidade, cronômetro, planilha e modo avaliador). Primeiro alvo: Android; iOS depois. Próximos passos em [`docs/roadmap.md`](docs/roadmap.md).
 
 **Usar agora:** https://pedrorigueira.github.io/kinovea-mobile/ (abra no Chrome do celular e use "Adicionar à tela inicial").
 
-## O que o MVP vai fazer
-- Importar um vídeo gravado em câmera lenta (120 ou 240 fps) no celular.
-- Reproduzir em câmera lenta e avançar quadro a quadro.
-- Desenhar linhas e texto, medir ângulos e distâncias (com calibração).
-- Salvar a análise e abri-la em um navegador de PC.
+## O que o app faz
+- Importa um vídeo gravado em câmera lenta (120 ou 240 fps) no celular.
+- Reproduz em câmera lenta e avança quadro a quadro.
+- Desenha linhas e texto, mede ângulos e distâncias (com calibração).
+- Segue um ponto do corpo quadro a quadro (trajetória) e calcula a velocidade em m/s.
+- Cronometra o tempo real entre dois quadros e estima a altura de um salto pelo tempo de voo.
+- Lista todas as marcações, leva ao quadro de cada uma e exporta uma planilha CSV.
+- Modo avaliador: o professor comenta no vídeo, dá nota e parecer, e devolve no mesmo arquivo.
+- Salva a análise e abre num navegador de PC.
 
 ## Como o aluno e o professor trocam a análise (sem servidor)
 1. O aluno grava em câmera lenta, abre o vídeo no app, desenha e mede.
 2. Toca em **Salvar análise**, que baixa um arquivo `.analise.json`.
 3. Manda o vídeo e o `.analise.json` ao professor (WhatsApp, Drive, e-mail).
 4. O professor abre o mesmo endereço no PC e arrasta os dois arquivos para a página.
+5. No **modo avaliador** (em "Mais opções"), o professor comenta, dá nota e parecer e salva. O aluno abre o arquivo devolvido e vê a avaliação em **Marcações**.
 
 Os vídeos nunca passam pelo site: tudo é aberto direto do aparelho de cada um.
 

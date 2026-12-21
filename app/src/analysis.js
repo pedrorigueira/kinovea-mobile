@@ -2,7 +2,8 @@
 // A descrição completa do formato está em docs/formato-analise.md.
 
 export const FORMAT = 'kinovea-mobile-analysis';
-export const VERSION = 1;
+// Versão 2: novos tipos (trajectory, timer) e a avaliação (review). Arquivos da versão 1 continuam abrindo.
+export const VERSION = 2;
 
 // Monta o objeto que vai para o arquivo .json.
 export function buildAnalysis({ video, captureFps, drawing }) {
@@ -14,6 +15,7 @@ export function buildAnalysis({ video, captureFps, drawing }) {
     captureFps,
     calibration: drawing.calibration,
     annotations: drawing.annotations,
+    review: drawing.review ?? null, // { reviewer, grade, summary, comments: [{ id, frame, text }] }
   };
 }
 

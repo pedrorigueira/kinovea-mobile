@@ -1,11 +1,17 @@
-// Camada de desenho sobre o vídeo: linhas, distâncias, ângulos, textos e a calibração.
+// Camada de desenho sobre o vídeo: linhas, distâncias, ângulos, textos, calibração,
+// trajetórias, cronômetros e os comentários do avaliador.
 //
 // Como funciona:
 // - Um <canvas> transparente fica exatamente em cima do <video>.
 // - Cada desenho guarda o número do quadro em que foi feito e aparece só nesse quadro
-//   (ou em todos, se "Mostrar em todos os quadros" estiver marcado).
+//   (ou em todos, se "Mostrar em todos os quadros" estiver ligado).
+//   Trajetórias e cronômetros aparecem do primeiro ao último quadro deles.
 // - Os pontos ficam em pixels do vídeo (ver geometry.js), e são convertidos para a tela só na hora de desenhar.
+// - Na ferramenta "Navegar", dá para arrastar qualquer ponto para corrigir um desenho.
 import { angleAt, contentRect, distance, formatDegrees, formatLength, inclination } from './geometry.js';
+import { formatSpeed, secondsBetween, segmentSpeeds } from './kinematics.js';
+import { formatSeconds } from './frames.js';
+import { frameRange } from './summary.js';
 
 const COLORS = {
   line: '#facc15', // amarelo
@@ -13,24 +19,42 @@ const COLORS = {
   angle: '#f472b6', // rosa
   text: '#ffffff',
   calibration: '#22c55e', // verde
+  trajectory: '#fb923c', // laranja
+  timer: '#ffffff',
+  comment: '#c4b5fd', // lilás, a cor do avaliador
 };
 
 // Quantos pontos cada ferramenta precisa para ficar pronta.
-const POINTS_NEEDED = { line: 2, distance: 2, calibration: 2, angle: 3, text: 1 };
+const POINTS_NEEDED = { line: 2, distance: 2, calibration: 2, angle: 3 };
 
 // Arrastar mais que isso (em pixels da tela) conta como "arrastar", e não como "tocar".
 const DRAG_THRESHOLD = 10;
+// Distância máxima (em pixels da tela) para "pegar" um ponto com o dedo.
+const GRAB_RADIUS = 24;
 
-export function createAnnotator({ canvas, video, getFrame, askValue, onChange }) {
+export function createAnnotator({
+  canvas,
+  video,
+  getFrame,
+  getFps,
+  getReviewer,
+  askValue,
+  onChange,
+  onDraft,
+  onTrajectoryPoint,
+  onTimer,
+}) {
   const ctx = canvas.getContext('2d');
 
   // Tudo o que é salvo na análise.
-  const data = { annotations: [], calibration: null };
+  const data = { annotations: [], calibration: null, review: null };
 
   let tool = 'none'; // ferramenta escolhida
   let showAll = false; // mostrar desenhos de todos os quadros?
-  let draft = null; // desenho em andamento: { type, points, hover }
+  let draft = null; // desenho em andamento: { type, points, hover } ou { type: 'timer', start }
   let pointerStart = null; // onde o dedo encostou, para saber se foi toque ou arraste
+  let grabbed = null; // ponto sendo arrastado na ferramenta "Navegar"
+  let history = []; // o que foi criado nesta sessão, para o "desfazer"
 
   // --- Conversão entre tela e vídeo ---
   function rect() {
@@ -50,6 +74,17 @@ export function createAnnotator({ canvas, video, getFrame, askValue, onChange })
     return { x: r.x + point.x * r.scale, y: r.y + point.y * r.scale };
   }
 
+  // Uma marcação aparece no quadro atual?
+  function isVisible(item, frame) {
+    if (showAll) return true;
+    const [start, end] = frameRange(item);
+    return frame >= start && frame <= end;
+  }
+
+  function comments() {
+    return data.review?.comments ?? [];
+  }
+
   // --- Desenho ---
   function resize() {
     const dpr = window.devicePixelRatio || 1;
@@ -67,13 +102,21 @@ export function createAnnotator({ canvas, video, getFrame, askValue, onChange })
     const r = rect();
     const frame = getFrame();
 
-    if (data.calibration && (showAll || data.calibration.frame === frame)) {
+    if (data.calibration && isVisible(data.calibration, frame)) {
       drawShape({ type: 'calibration', points: data.calibration.points, cm: data.calibration.cm }, r);
     }
+    let timerRow = 0;
     for (const annotation of data.annotations) {
-      if (showAll || annotation.frame === frame) drawShape(annotation, r);
+      if (!isVisible(annotation, frame)) continue;
+      if (annotation.type === 'timer') drawTimer(annotation.frame, annotation.endFrame, timerRow++);
+      else drawShape(annotation, r);
     }
-    if (draft) {
+    for (const comment of comments()) {
+      if (isVisible({ type: 'comment', frame: comment.frame }, frame)) drawShape({ ...comment, type: 'comment' }, r);
+    }
+    if (draft?.type === 'timer') drawTimer(draft.start, frame, timerRow, true);
+    else if (draft?.type === 'trajectory') drawShape(draft, r);
+    else if (draft) {
       const points = draft.hover ? [...draft.points, draft.hover] : draft.points;
       drawShape({ ...draft, points }, r);
     }
@@ -87,6 +130,15 @@ export function createAnnotator({ canvas, video, getFrame, askValue, onChange })
       drawLabel(shape.text, pts[0], color);
       return;
     }
+    if (shape.type === 'comment') {
+      drawDot(pts[0], color, 6);
+      drawLabel(shape.text, { x: pts[0].x + 12, y: pts[0].y + 5 }, color);
+      return;
+    }
+    if (shape.type === 'trajectory') {
+      drawTrajectory(shape, pts);
+      return;
+    }
 
     // Segmentos ligando os pontos em ordem
     ctx.strokeStyle = color;
@@ -96,13 +148,7 @@ export function createAnnotator({ canvas, video, getFrame, askValue, onChange })
     pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
     ctx.stroke();
 
-    // Bolinhas nos pontos
-    ctx.fillStyle = color;
-    for (const p of pts) {
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, 5, 0, Math.PI * 2);
-      ctx.fill();
-    }
+    for (const p of pts) drawDot(p, color, 5);
 
     const [a, b, c] = shape.points;
     if (shape.type === 'line' && b) {
@@ -116,6 +162,45 @@ export function createAnnotator({ canvas, video, getFrame, askValue, onChange })
       drawAngleArc(pts[0], pts[1], pts[2], color);
       drawLabel(formatDegrees(angleAt(a, b, c)), { x: pts[1].x + 12, y: pts[1].y - 12 }, color);
     }
+  }
+
+  // Trajetória: o caminho todo, com destaque no ponto do quadro atual e a velocidade dele.
+  function drawTrajectory(shape, pts) {
+    const color = COLORS.trajectory;
+    const order = shape.points.map((p, i) => i).sort((i, j) => shape.points[i].frame - shape.points[j].frame);
+    const frame = getFrame();
+
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2.5;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    order.forEach((i, k) => (k === 0 ? ctx.moveTo(pts[i].x, pts[i].y) : ctx.lineTo(pts[i].x, pts[i].y)));
+    ctx.stroke();
+
+    // O ponto "atual" é o último marcado até este quadro.
+    let current = order[0];
+    for (const i of order) if (shape.points[i].frame <= frame) current = i;
+    for (const i of order) drawDot(pts[i], color, i === current ? 7 : 3.5);
+
+    const speeds = segmentSpeeds(shape.points, data.calibration, getFps());
+    const speed = speeds.find((s) => s.frame === shape.points[current].frame);
+    if (speed) drawLabel(formatSpeed(speed.speed, speed.unit), { x: pts[current].x + 12, y: pts[current].y - 12 }, color);
+  }
+
+  // Cronômetro: um selo no alto do vídeo (abaixo da dica), com o tempo real decorrido.
+  function drawTimer(start, end, row, running = false) {
+    const seconds = secondsBetween(start, Math.max(start, Math.min(end, getFrame())), getFps());
+    const total = running ? '' : ` de ${formatSeconds(secondsBetween(start, end, getFps()))}`;
+    const r = rect();
+    drawLabel(`Cronômetro ${formatSeconds(seconds)}${total}`, { x: r.x + 12, y: Math.max(r.y + 28, 88) + row * 28 }, COLORS.timer);
+  }
+
+  function drawDot(p, color, radius) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, radius, 0, Math.PI * 2);
+    ctx.fill();
   }
 
   // Arco pequeno no vértice, para mostrar qual ângulo está sendo medido.
@@ -147,20 +232,72 @@ export function createAnnotator({ canvas, video, getFrame, askValue, onChange })
     return { x: (p.x + q.x) / 2 + 8, y: (p.y + q.y) / 2 - 8 };
   }
 
+  // --- Pegar um ponto para arrastar ---
+  // Procura, entre os desenhos visíveis, o ponto mais perto do dedo.
+  function findPoint(event) {
+    const box = canvas.getBoundingClientRect();
+    const r = rect();
+    const frame = getFrame();
+    const finger = { x: event.clientX - box.left, y: event.clientY - box.top };
+    const candidates = [];
+    if (data.calibration && isVisible(data.calibration, frame)) candidates.push(data.calibration.points);
+    for (const a of data.annotations) if (a.points?.length && isVisible(a, frame)) candidates.push(a.points);
+    for (const c of comments()) if (isVisible({ type: 'comment', frame: c.frame }, frame)) candidates.push(c.points);
+
+    let best = null;
+    let bestDistance = GRAB_RADIUS;
+    for (const points of candidates) {
+      for (const point of points) {
+        const d = distance(toScreen(point, r), finger);
+        if (d < bestDistance) {
+          best = point;
+          bestDistance = d;
+        }
+      }
+    }
+    return best;
+  }
+
   // --- Toques e cliques ---
   function screenDistance(e1, e2) {
     return Math.hypot(e1.clientX - e2.clientX, e1.clientY - e2.clientY);
   }
 
   canvas.addEventListener('pointerdown', async (event) => {
-    if (tool === 'none' || !video.videoWidth) return;
+    if (!video.videoWidth) return;
     event.preventDefault();
+
+    if (tool === 'none') {
+      grabbed = findPoint(event);
+      if (grabbed) {
+        video.pause();
+        canvas.setPointerCapture(event.pointerId);
+      }
+      return;
+    }
+
     video.pause(); // desenhar com o vídeo andando não faz sentido
     const point = toVideoPoint(event);
 
-    if (tool === 'text') {
-      const text = await askValue('Texto da anotação', 'text');
-      if (text) addAnnotation({ type: 'text', points: [point], text });
+    if (tool === 'text' || tool === 'comment') {
+      const text = await askValue(
+        tool === 'text'
+          ? { title: 'Texto da anotação', placeholder: 'Ex.: joelho direito' }
+          : { title: 'Comentário do avaliador', placeholder: 'Ex.: o tronco inclinou cedo demais' },
+      );
+      if (!text) return;
+      if (tool === 'text') addAnnotation({ type: 'text', points: [point], text });
+      else addComment(point, text);
+      return;
+    }
+
+    if (tool === 'timer') {
+      markTimer();
+      return;
+    }
+
+    if (tool === 'trajectory') {
+      addTrajectoryPoint(point);
       return;
     }
 
@@ -174,33 +311,52 @@ export function createAnnotator({ canvas, video, getFrame, askValue, onChange })
   });
 
   canvas.addEventListener('pointermove', (event) => {
-    if (!draft) return;
+    if (grabbed) {
+      Object.assign(grabbed, toVideoPoint(event)); // muda x e y, e mantém o quadro (trajetória)
+      redraw();
+      return;
+    }
+    if (!draft?.points || draft.type === 'trajectory') return;
     draft.hover = toVideoPoint(event);
     redraw();
   });
 
   canvas.addEventListener('pointerup', async (event) => {
-    if (!draft || !pointerStart) return;
+    if (grabbed) {
+      grabbed = null;
+      changed();
+      return;
+    }
+    const start = pointerStart;
+    pointerStart = null;
+    if (!start || !POINTS_NEEDED[draft?.type]) return; // trajetória e cronômetro não usam arraste
     // Se o dedo arrastou, o ponto onde ele soltou também conta.
     // Assim dá para fazer uma linha com um arraste OU com dois toques.
-    if (screenDistance(pointerStart, event) > DRAG_THRESHOLD) {
+    if (screenDistance(start, event) > DRAG_THRESHOLD) {
       draft.points.push(toVideoPoint(event));
     }
-    pointerStart = null;
     await finishIfReady();
     redraw();
   });
 
+  // Mostra a mãozinha quando o mouse passa sobre um ponto que dá para arrastar (PC).
+  canvas.addEventListener('pointermove', (event) => {
+    if (tool !== 'none' || grabbed || event.pointerType !== 'mouse') return;
+    canvas.style.cursor = findPoint(event) ? 'grab' : 'default';
+  });
+
   async function finishIfReady() {
-    if (!draft || draft.points.length < POINTS_NEEDED[draft.type]) return;
-    const done = { type: draft.type, points: draft.points.slice(0, POINTS_NEEDED[draft.type]) };
+    const needed = POINTS_NEEDED[draft?.type];
+    if (!needed || draft.points.length < needed) return;
+    const done = { type: draft.type, points: draft.points.slice(0, needed) };
     draft = null;
 
     if (done.type === 'calibration') {
-      const answer = await askValue('Comprimento real da referência, em cm', 'number');
+      const answer = await askValue({ title: 'Quanto mede a referência?', type: 'number', placeholder: 'Ex.: 100', suffix: 'cm' });
       const cm = Number(String(answer).replace(',', '.'));
       if (cm > 0) {
         data.calibration = { frame: getFrame(), points: done.points, cm };
+        history.push('calibration');
         changed();
       }
       redraw();
@@ -210,7 +366,79 @@ export function createAnnotator({ canvas, video, getFrame, askValue, onChange })
   }
 
   function addAnnotation(annotation) {
-    data.annotations.push({ id: newId(), frame: getFrame(), ...annotation });
+    const id = newId();
+    data.annotations.push({ id, frame: getFrame(), ...annotation });
+    history.push(id);
+    changed();
+  }
+
+  // --- Trajetória: um ponto por quadro ---
+  // Cada toque marca onde a parte do corpo está neste quadro, e o app avança alguns quadros.
+  function addTrajectoryPoint(point) {
+    if (draft?.type !== 'trajectory') draft = { type: 'trajectory', points: [] };
+    const frame = getFrame();
+    // Tocar de novo no mesmo quadro corrige o ponto, em vez de criar outro.
+    draft.points = draft.points.filter((p) => p.frame !== frame);
+    draft.points.push({ ...point, frame });
+    draftChanged();
+    redraw();
+    onTrajectoryPoint?.();
+  }
+
+  // Guarda a trajetória em andamento (precisa de pelo menos 2 pontos).
+  function finishTrajectory() {
+    if (draft?.type !== 'trajectory') return;
+    const points = [...draft.points].sort((a, b) => a.frame - b.frame);
+    draft = null;
+    draftChanged();
+    if (points.length >= 2) {
+      const id = newId();
+      data.annotations.push({ id, type: 'trajectory', frame: points[0].frame, points });
+      history.push(id);
+      changed();
+    } else {
+      redraw();
+    }
+  }
+
+  // --- Cronômetro: marca o início e depois o fim ---
+  function markTimer() {
+    const frame = getFrame();
+    if (draft?.type !== 'timer') {
+      draft = { type: 'timer', start: frame };
+      draftChanged();
+      redraw();
+      return;
+    }
+    const start = Math.min(draft.start, frame);
+    const end = Math.max(draft.start, frame);
+    draft = null;
+    draftChanged();
+    const timer = { id: newId(), type: 'timer', frame: start, endFrame: end, points: [] };
+    data.annotations.push(timer);
+    history.push(timer.id);
+    changed();
+    onTimer?.(timer);
+  }
+
+  // --- Avaliação (modo avaliador) ---
+  function ensureReview() {
+    if (!data.review) data.review = { reviewer: '', grade: null, summary: '', comments: [] };
+    if (!Array.isArray(data.review.comments)) data.review.comments = [];
+    if (!data.review.reviewer) data.review.reviewer = getReviewer?.() ?? '';
+    return data.review;
+  }
+
+  function addComment(point, text) {
+    const id = newId();
+    ensureReview().comments.push({ id, frame: getFrame(), points: [point], text });
+    history.push(id);
+    changed();
+  }
+
+  // Muda nome do avaliador, nota ou parecer.
+  function updateReview(fields) {
+    Object.assign(ensureReview(), fields);
     changed();
   }
 
@@ -225,31 +453,65 @@ export function createAnnotator({ canvas, video, getFrame, askValue, onChange })
     onChange(serialize());
   }
 
+  // Avisa a tela sobre o desenho em andamento (para mostrar "Concluir" ou "Marcar fim").
+  function draftChanged() {
+    if (draft?.type === 'trajectory') onDraft?.({ type: 'trajectory', count: draft.points.length });
+    else if (draft?.type === 'timer') onDraft?.({ type: 'timer', start: draft.start });
+    else onDraft?.(null);
+  }
+
   // --- O que o resto do app pode chamar ---
   function setTool(newTool) {
+    if (draft?.type === 'trajectory') finishTrajectory(); // trocar de ferramenta guarda a trajetória
     tool = newTool;
     draft = null;
-    // Com uma ferramenta ativa, o toque desenha em vez de rolar a página.
-    canvas.style.touchAction = tool === 'none' ? 'auto' : 'none';
+    draftChanged();
+    // A tela de análise não rola, então o toque no vídeo é sempre do app (desenhar ou arrastar).
+    canvas.style.touchAction = 'none';
     canvas.style.cursor = tool === 'none' ? 'default' : 'crosshair';
     redraw();
   }
 
   function cancelDraft() {
     draft = null;
+    draftChanged();
     redraw();
   }
 
-  function undo() {
-    if (draft) return cancelDraft();
-    data.annotations.pop();
+  // Apaga uma marcação pelo id ('calibration' apaga a calibração).
+  function remove(id) {
+    if (id === 'calibration') data.calibration = null;
+    data.annotations = data.annotations.filter((a) => a.id !== id);
+    if (data.review) data.review.comments = comments().filter((c) => c.id !== id);
+    history = history.filter((h) => h !== id);
     changed();
+  }
+
+  function canUndo() {
+    return Boolean(draft) || history.length > 0 || data.annotations.length > 0;
+  }
+
+  // Desfaz: primeiro o desenho em andamento (ou o último ponto da trajetória), depois o que foi criado por último.
+  function undo() {
+    if (draft?.type === 'trajectory' && draft.points.length > 1) {
+      draft.points.pop();
+      draftChanged();
+      return redraw();
+    }
+    if (draft) return cancelDraft();
+    const id = history.pop() ?? data.annotations.at(-1)?.id;
+    if (id) remove(id);
   }
 
   function clearFrame() {
     const frame = getFrame();
-    data.annotations = data.annotations.filter((a) => a.frame !== frame);
+    // Apaga o que aparece neste quadro (trajetórias e cronômetros que passam por ele também).
+    data.annotations = data.annotations.filter((a) => {
+      const [start, end] = frameRange(a);
+      return frame < start || frame > end;
+    });
     if (data.calibration && data.calibration.frame === frame) data.calibration = null;
+    if (data.review) data.review.comments = comments().filter((c) => c.frame !== frame);
     changed();
   }
 
@@ -261,13 +523,31 @@ export function createAnnotator({ canvas, video, getFrame, askValue, onChange })
   function load(saved) {
     data.annotations = Array.isArray(saved?.annotations) ? saved.annotations : [];
     data.calibration = saved?.calibration ?? null;
+    data.review = saved?.review ?? null;
     draft = null;
+    history = [];
+    draftChanged();
     redraw();
   }
 
   function serialize() {
-    return { annotations: data.annotations, calibration: data.calibration };
+    return { annotations: data.annotations, calibration: data.calibration, review: data.review };
   }
 
-  return { resize, redraw, setTool, cancelDraft, undo, clearFrame, setShowAll, load, serialize };
+  return {
+    resize,
+    redraw,
+    setTool,
+    cancelDraft,
+    undo,
+    canUndo,
+    remove,
+    clearFrame,
+    setShowAll,
+    load,
+    serialize,
+    finishTrajectory,
+    markTimer,
+    updateReview,
+  };
 }
