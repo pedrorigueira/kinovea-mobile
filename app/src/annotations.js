@@ -135,7 +135,7 @@ export function createAnnotator({ canvas, video, getFrame, askValue, onChange })
 
   // Texto com fundo escuro, para ler em cima de qualquer imagem.
   function drawLabel(text, at, color) {
-    ctx.font = '600 14px system-ui, sans-serif';
+    ctx.font = "650 14px 'Figtree Variable', system-ui, sans-serif";
     const width = ctx.measureText(text).width;
     ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
     ctx.fillRect(at.x - 4, at.y - 16, width + 8, 22);

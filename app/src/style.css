@@ -1,18 +1,37 @@
-/* Visual simples, pensado primeiro para tela de celular. */
+/*
+  Visual do Kinovea Mobile.
+  Ideias: tela clara para ler ao sol na quadra; o vídeo é o único bloco escuro;
+  números grandes para o quadro atual; botões grandes e redondos para o polegar.
+*/
 :root {
-  --bg: #0f172a;
-  --panel: #1e293b;
-  --text: #e2e8f0;
-  --muted: #94a3b8;
-  --accent: #22c55e;
-  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  color: var(--text);
-  background: var(--bg);
+  /* Cores */
+  --paper: #f2f3f5; /* fundo do app */
+  --surface: #ffffff; /* cartões e painéis */
+  --ink: #17172b; /* texto principal */
+  --ink-soft: #5c5f73; /* texto secundário */
+  --line: #e3e4ea; /* bordas */
+  --primary: #4b33e8; /* violeta-azulado: botões principais e ferramenta ativa */
+  --primary-soft: #ebe8ff;
+  --primary-ink: #ffffff;
+  --danger: #c8283d;
+
+  /* Tipos */
+  --font-display: 'Bricolage Grotesque Variable', 'Figtree Variable', system-ui, sans-serif;
+  --font-ui: 'Figtree Variable', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+
+  /* Cantos */
+  --radius-card: 28px;
+  --radius-control: 18px;
+
+  font-family: var(--font-ui);
+  font-size: 16px;
+  line-height: 1.45;
+  color: var(--ink);
+  background: var(--paper);
+  -webkit-tap-highlight-color: transparent;
 }
 
 * { box-sizing: border-box; }
-
-/* Garante que hidden esconda mesmo elementos com display: flex. */
 [hidden] { display: none !important; }
 
 body {
@@ -21,83 +40,243 @@ body {
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
 
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+
+:focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
+
+h1, h2 { margin: 0; }
+
+/* ===================== Tela inicial ===================== */
+.home {
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 20px 20px 48px;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 1.05rem;
+}
+
+.brand img { border-radius: 10px; }
+
+.home-title {
+  margin: 40px 0 24px;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: clamp(2.2rem, 9vw, 3rem);
+  line-height: 1.02;
+  letter-spacing: -0.03em;
+  max-width: 12ch;
+}
+
+/* Cartão principal: a ação mais importante do app */
+.open-card {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 22px;
+  border-radius: var(--radius-card);
+  background: var(--primary);
+  color: var(--primary-ink);
+  cursor: pointer;
+  transition: transform 120ms ease;
+}
+
+.open-card:active { transform: scale(0.98); }
+.open-card:focus-within { outline: 3px solid var(--ink); outline-offset: 3px; }
+
+.open-card-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.open-card-icon svg { width: 28px; height: 28px; }
+.open-card-text { display: flex; flex-direction: column; gap: 2px; }
+.open-card-text strong { font-family: var(--font-display); font-size: 1.4rem; line-height: 1.1; }
+.open-card-text span { opacity: 0.85; font-size: 0.95rem; }
+
+/* Linhas de lista, no estilo de app de banco: ícone redondo, título e descrição */
+.row-button,
+.list-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 64px;
+  padding: 12px 16px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  text-align: left;
+  cursor: pointer;
+}
+
+.row-button { margin-top: 12px; }
+.row-button:focus-within { outline: 3px solid var(--primary); outline-offset: 2px; }
+
+.row-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.row-text { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.row-text strong { font-weight: 650; }
+.row-text span { color: var(--ink-soft); font-size: 0.9rem; }
+
+.notice {
+  margin: 16px 0 0;
+  padding: 14px 16px;
+  border-radius: var(--radius-control);
+  background: var(--primary-soft);
+  color: var(--ink);
+}
+
+.block { margin-top: 36px; }
+
+.block h2 {
+  margin-bottom: 12px;
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  letter-spacing: -0.01em;
+}
+
+.list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+
+/* Passos numerados: aqui a ordem importa de verdade */
+.steps {
+  list-style: none;
+  counter-reset: step;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 18px;
+}
+
+.steps li {
+  counter-increment: step;
+  display: grid;
+  grid-template-columns: 40px 1fr;
+  column-gap: 14px;
+}
+
+.steps li::before {
+  content: counter(step);
+  grid-row: span 2;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 2px solid var(--ink);
+  font-family: var(--font-display);
+  font-weight: 700;
+}
+
+.steps span { color: var(--ink-soft); }
+
+.fineprint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 32px 0 0;
+  color: var(--ink-soft);
+  font-size: 0.9rem;
+}
+
+.fineprint svg { width: 18px; height: 18px; flex: none; }
+.fineprint.desktop-only { margin-top: 8px; }
+
+@media (hover: none) {
+  .desktop-only { display: none; }
+}
+
+/* ===================== Tela de análise ===================== */
+.analysis {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh; /* tudo cabe numa tela só, sem rolar */
+}
+
 .topbar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 16px;
-  background: var(--panel);
+  gap: 8px;
+  padding: 8px 12px;
 }
 
-.topbar h1 { font-size: 1.1rem; margin: 0; }
+.topbar-title {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  line-height: 1.2;
+}
 
-main { max-width: 960px; margin: 0 auto; padding: 16px; }
+.topbar-title strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.topbar-title span { color: var(--ink-soft); font-size: 0.8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-.empty { text-align: center; padding: 48px 16px; }
+.icon-button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+}
 
-.hint { color: var(--muted); font-size: 0.85rem; }
+.icon-button:active { background: var(--line); }
 
+.pill {
+  min-height: 44px;
+  padding: 0 18px;
+  border: 1.5px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  font-weight: 650;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.pill-primary { border-color: var(--primary); background: var(--primary); color: var(--primary-ink); }
+.pill:active { transform: scale(0.97); }
+
+.workspace { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+
+/* O vídeo é o único bloco escuro da tela, para a imagem ter contraste. */
 .stage {
-  position: relative; /* para o canvas ficar exatamente em cima do vídeo */
-  background: #000;
-  border-radius: 8px;
+  position: relative;
+  flex: 1;
+  min-height: 180px;
+  margin: 0 12px;
+  border-radius: var(--radius-card);
   overflow: hidden;
+  background: #000;
 }
 
 .stage video {
   display: block;
   width: 100%;
-  max-height: 65dvh;
+  height: 100%;
   object-fit: contain;
 }
 
-#seek { width: 100%; margin: 12px 0; accent-color: var(--accent); }
-
-.readout {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
-  margin: 0 0 12px;
-}
-
-.readout div { background: var(--panel); border-radius: 8px; padding: 8px; text-align: center; }
-.readout dt { color: var(--muted); font-size: 0.75rem; }
-.readout dd { margin: 4px 0 0; font-size: 1rem; font-variant-numeric: tabular-nums; }
-
-.controls { display: grid; grid-template-columns: 1fr 1.4fr 1fr; gap: 8px; }
-
-.settings { display: flex; gap: 16px; margin-top: 16px; flex-wrap: wrap; }
-.settings label { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: 0.85rem; }
-
-select {
-  font-size: 1rem;
-  padding: 8px;
-  border-radius: 8px;
-  background: var(--panel);
-  color: var(--text);
-  border: 1px solid #334155;
-}
-
-.button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 48px; /* alvo de toque confortável */
-  padding: 0 16px;
-  font-size: 1rem;
-  border: 0;
-  border-radius: 8px;
-  background: var(--panel);
-  color: var(--text);
-  cursor: pointer;
-  user-select: none;
-}
-
-.button.primary { background: var(--accent); color: #052e16; font-weight: 600; }
-.button:active { filter: brightness(0.85); }
-
-/* --- Fase 2: desenho --- */
 #overlay {
   position: absolute;
   inset: 0;
@@ -105,83 +284,357 @@ select {
   height: 100%;
 }
 
-.tools {
-  display: flex;
-  gap: 6px;
-  overflow-x: auto; /* no celular, a barra rola para o lado */
-  padding-bottom: 4px;
+.stage-hint {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  right: 64px;
+  margin: 0;
+  padding: 8px 14px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.94);
+  font-size: 0.85rem;
+  line-height: 1.3;
+  pointer-events: none; /* não atrapalha o desenho */
 }
 
-.tool {
-  flex: 0 0 auto;
-  min-height: 44px;
-  padding: 0 14px;
-  border-radius: 999px;
-  border: 1px solid #334155;
-  background: var(--panel);
-  color: var(--text);
-  font-size: 0.95rem;
+.stage-button {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.94);
 }
 
-.tool.active { background: var(--accent); color: #052e16; border-color: var(--accent); font-weight: 600; }
-
-.ask {
+.panel {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 16px 16px;
+}
+
+/* O número do quadro é o elemento de destaque da tela */
+.readout { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
+
+.frame-counter {
+  display: grid;
+  grid-template-columns: auto auto;
+  align-items: baseline;
+  column-gap: 8px;
+  margin: 0;
+  line-height: 1;
+}
+
+.frame-label { grid-column: 1 / -1; color: var(--ink-soft); font-size: 0.85rem; margin-bottom: 4px; }
+
+#frame-number {
+  font-family: var(--font-display);
+  font-weight: 750;
+  font-size: 3rem;
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+}
+
+.frame-total { color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+
+.stats { display: flex; gap: 18px; margin: 0; text-align: right; }
+.stats dt { color: var(--ink-soft); font-size: 0.78rem; }
+.stats dd { margin: 2px 0 0; font-weight: 700; font-size: 1.05rem; font-variant-numeric: tabular-nums; }
+
+/* Barra de posição grossa, fácil de pegar com o dedo */
+#seek {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 32px;
+  background: transparent;
+  margin: 0;
+}
+
+#seek::-webkit-slider-runnable-track { height: 8px; border-radius: 999px; background: var(--line); }
+#seek::-moz-range-track { height: 8px; border-radius: 999px; background: var(--line); }
+#seek::-moz-range-progress { height: 8px; border-radius: 999px; background: var(--primary); }
+
+#seek::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 28px;
+  height: 28px;
+  margin-top: -10px;
+  border-radius: 50%;
+  border: 4px solid var(--surface);
+  background: var(--primary);
+  box-shadow: 0 1px 4px rgba(23, 23, 43, 0.25);
+}
+
+#seek::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 4px solid var(--surface);
+  background: var(--primary);
+}
+
+.transport {
+  display: grid;
+  grid-template-columns: 1fr auto auto auto 1fr;
   align-items: center;
   gap: 8px;
-  margin-top: 12px;
-  padding: 12px;
-  background: var(--panel);
-  border-radius: 8px;
 }
 
-.ask label { width: 100%; color: var(--muted); font-size: 0.85rem; }
-.ask input {
-  flex: 1;
-  min-width: 120px;
-  min-height: 44px;
-  font-size: 1rem;
-  padding: 0 10px;
-  border-radius: 8px;
-  border: 1px solid #334155;
-  background: var(--bg);
-  color: var(--text);
+.transport .pill { justify-self: start; padding: 0 12px; }
+.transport #fps-chip { justify-self: end; }
+
+.round-button {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--surface);
 }
 
-.edit-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
-.check { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 0.9rem; }
-.check input { width: 20px; height: 20px; accent-color: var(--accent); }
+.round-button.play { width: 64px; height: 64px; background: var(--ink); color: var(--paper); }
+.round-button.play svg { width: 30px; height: 30px; }
+.round-button:active { transform: scale(0.94); }
 
-/* Altura fixa de duas linhas: assim o vídeo não "pula" quando a dica muda de tamanho. */
-#tool-hint { min-height: 2.6em; margin: 6px 0; }
+/* Ferramentas: ícone redondo com o nome embaixo, como atalhos de app de banco */
+.dock {
+  display: flex;
+  margin: 4px -8px 0;
+}
 
-/* --- Revisão no PC --- */
-#drop-overlay {
+
+.tool {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.tool span {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: var(--surface);
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.tool.active span { background: var(--primary); color: var(--primary-ink); }
+.tool.active { color: var(--primary); }
+.tool:focus-visible { outline: none; }
+.tool:focus-visible span { outline: 3px solid var(--primary); outline-offset: 2px; }
+
+/* ===================== Painéis que sobem de baixo ===================== */
+#sheet-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 10;
+  z-index: 20;
+  background: rgba(23, 23, 43, 0.4);
+}
+
+.sheet {
+  position: fixed;
+  z-index: 21;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 12px 20px calc(24px + env(safe-area-inset-bottom));
+  border-radius: var(--radius-card) var(--radius-card) 0 0;
+  background: var(--paper);
+  animation: sheet-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* Alça no topo do painel */
+.sheet::before {
+  content: '';
+  display: block;
+  width: 40px;
+  height: 5px;
+  margin: 0 auto 16px;
+  border-radius: 999px;
+  background: var(--line);
+}
+
+.sheet h2 { font-family: var(--font-display); font-size: 1.45rem; letter-spacing: -0.02em; line-height: 1.15; }
+.sheet > p { margin: 8px 0 0; color: var(--ink-soft); }
+
+@keyframes sheet-in {
+  from { transform: translateY(100%); }
+  to { transform: translateY(0); }
+}
+
+.choices {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+  margin-top: 20px;
+}
+
+.choices button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 14px 16px;
+  border: 2px solid transparent;
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  font-family: var(--font-display);
+  font-size: 1.6rem;
+  font-weight: 700;
+  text-align: left;
+}
+
+.choices button small { font-family: var(--font-ui); font-size: 0.85rem; font-weight: 500; color: var(--ink-soft); }
+.choices button[aria-pressed='true'] { border-color: var(--primary); background: var(--primary-soft); }
+
+.field {
   display: flex;
   align-items: center;
-  justify-content: center;
-  font-size: 1.5rem;
+  gap: 8px;
+  margin-top: 18px;
+  padding: 0 16px;
+  border: 2px solid var(--primary);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+}
+
+.field input {
+  flex: 1;
+  min-width: 0;
+  min-height: 56px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  font-size: 1.3rem;
+  font-weight: 650;
+}
+
+#ask-suffix { color: var(--ink-soft); font-weight: 650; }
+
+.sheet-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
+.sheet-actions .pill { min-height: 52px; padding: 0 24px; }
+
+.list-row.danger { color: var(--danger); }
+.list-row.danger .row-icon { color: var(--danger); }
+
+/* Interruptor (liga/desliga) */
+.switch {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: none;
+  position: relative;
+  width: 52px;
+  height: 32px;
+  margin: 0;
+  border-radius: 999px;
+  background: var(--line);
+  cursor: pointer;
+  transition: background-color 150ms ease;
+}
+
+.switch::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: 0 1px 3px rgba(23, 23, 43, 0.3);
+  transition: transform 150ms ease;
+}
+
+.switch:checked { background: var(--primary); }
+.switch:checked::after { transform: translateX(20px); }
+
+/* Aviso rápido no rodapé */
+#toast {
+  position: fixed;
+  z-index: 30;
+  left: 50%;
+  bottom: calc(24px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  max-width: calc(100% - 32px);
+  padding: 12px 20px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--paper);
   font-weight: 600;
-  color: var(--text);
-  background: rgba(15, 23, 42, 0.9);
-  border: 4px dashed var(--accent);
-  pointer-events: none; /* o soltar continua chegando no documento */
+  text-align: center;
+  animation: toast-in 180ms ease;
 }
 
-code { background: var(--panel); padding: 1px 4px; border-radius: 4px; }
-
-/* No celular, a dica de arrastar arquivos não faz sentido. */
-@media (hover: none) {
-  .desktop-only { display: none; }
+@keyframes toast-in {
+  from { opacity: 0; transform: translate(-50%, 8px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
 }
 
-/* Tela grande (PC): vídeo maior, controles com largura limitada. */
-@media (min-width: 900px) {
-  main { max-width: 1280px; }
-  .stage video { max-height: 75vh; }
-  .controls { max-width: 480px; margin: 0 auto; }
+/* Arrastar arquivos (PC) */
+#drop-overlay {
+  position: fixed;
+  inset: 12px;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  border: 3px dashed var(--primary);
+  border-radius: var(--radius-card);
+  background: rgba(242, 243, 245, 0.95);
+  font-family: var(--font-display);
+  font-size: 1.6rem;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+#drop-overlay svg { width: 48px; height: 48px; color: var(--primary); }
+
+/* ===================== Telas grandes (PC) ===================== */
+@media (min-width: 960px) {
+  .topbar { padding: 12px 20px; }
+
+  .workspace {
+    display: grid;
+    grid-template-columns: 1fr 380px;
+    gap: 20px;
+    padding: 0 20px 20px;
+  }
+
+  .stage { margin: 0; }
+
+  .panel {
+    align-self: start;
+    padding: 20px;
+    border-radius: var(--radius-card);
+    background: var(--surface);
+  }
+
+  .round-button:not(.play),
+  .tool span { background: var(--paper); }
+
+  .dock { flex-wrap: wrap; margin: 0; row-gap: 14px; }
+  .tool { flex: 0 0 33.33%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
 }

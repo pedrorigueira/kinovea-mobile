@@ -3,121 +3,198 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#0f172a" />
+    <meta name="theme-color" content="#F2F3F5" />
     <title>Kinovea Mobile</title>
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" href="./icon.svg" type="image/svg+xml" />
-    <link rel="stylesheet" href="./src/style.css" />
   </head>
   <body>
-    <!-- Aparece por cima de tudo enquanto um arquivo é arrastado para a página -->
-    <div id="drop-overlay" hidden>Solte o vídeo e a análise aqui</div>
-    <header class="topbar">
-      <h1>Kinovea Mobile</h1>
-      <label class="button primary">
-        Abrir vídeo
+    <!-- Aparece enquanto um arquivo é arrastado para a janela (no PC) -->
+    <div id="drop-overlay" hidden>
+      <span data-icon="video"></span>
+      Solte o vídeo e a análise aqui
+    </div>
+
+    <!-- ===================== Tela inicial ===================== -->
+    <main id="home" class="home">
+      <header class="brand">
+        <img src="./icon.svg" alt="" width="32" height="32" />
+        <span>Kinovea Mobile</span>
+      </header>
+
+      <h1 class="home-title">Qual movimento vamos analisar?</h1>
+
+      <label class="open-card">
+        <span class="open-card-icon" data-icon="video"></span>
+        <span class="open-card-text">
+          <strong>Abrir vídeo</strong>
+          <span>Escolha um vídeo em câmera lenta da galeria</span>
+        </span>
         <input id="file-input" type="file" accept="video/*" hidden />
       </label>
-    </header>
 
-    <main>
-      <!-- Tela inicial: aparece enquanto nenhum vídeo foi aberto -->
-      <section id="empty-state" class="empty">
-        <p>Grave no modo câmera lenta do celular (120 ou 240 fps) e abra o vídeo aqui.</p>
-        <p class="hint">O vídeo não sai do aparelho.</p>
-        <p class="hint desktop-only">
-          No PC: arraste para esta página o vídeo e o arquivo <code>.analise.json</code> que o aluno mandou.
-        </p>
-        <p class="hint" id="empty-info"></p>
+      <label class="row-button">
+        <span class="row-icon" data-icon="file"></span>
+        <span class="row-text">
+          <strong>Abrir análise recebida</strong>
+          <span>Arquivo .analise.json que alguém te mandou</span>
+        </span>
+        <input class="analysis-input" type="file" accept=".json,application/json" hidden />
+      </label>
+
+      <p id="home-notice" class="notice" role="status" hidden></p>
+
+      <section id="recent" class="block" hidden>
+        <h2>Continuar de onde parou</h2>
+        <ul id="recent-list" class="list"></ul>
       </section>
 
-      <!-- Player: fica escondido até um vídeo ser aberto -->
-      <section id="player" hidden>
-        <!-- Barra de ferramentas de desenho -->
-        <div class="tools" role="toolbar" aria-label="Ferramentas de desenho">
-          <button class="tool active" data-tool="none">Navegar</button>
-          <button class="tool" data-tool="line">Linha</button>
-          <button class="tool" data-tool="distance">Distância</button>
-          <button class="tool" data-tool="angle">Ângulo</button>
-          <button class="tool" data-tool="text">Texto</button>
-          <button class="tool" data-tool="calibration">Calibrar</button>
-        </div>
-        <p class="hint" id="tool-hint">Escolha uma ferramenta para desenhar sobre o quadro.</p>
+      <section class="block">
+        <h2>Como funciona</h2>
+        <ol class="steps">
+          <li>
+            <strong>Grave em câmera lenta</strong>
+            <span>Use o modo câmera lenta do celular, de preferência a 240 fps.</span>
+          </li>
+          <li>
+            <strong>Avance quadro a quadro</strong>
+            <span>Abra o vídeo aqui e pare no instante exato do movimento.</span>
+          </li>
+          <li>
+            <strong>Meça</strong>
+            <span>Calibre com uma medida conhecida e marque ângulos e distâncias.</span>
+          </li>
+        </ol>
+      </section>
 
+      <p class="fineprint">
+        <span data-icon="lock"></span>
+        Os vídeos ficam no seu aparelho. Nada é enviado para a internet.
+      </p>
+      <p class="fineprint desktop-only">No computador, arraste o vídeo e a análise para esta janela.</p>
+    </main>
+
+    <!-- ===================== Tela de análise ===================== -->
+    <div id="analysis" class="analysis" hidden>
+      <header class="topbar">
+        <button id="back" class="icon-button" aria-label="Voltar ao início" data-icon="back"></button>
+        <div class="topbar-title">
+          <strong id="video-name"></strong>
+          <span id="video-meta"></span>
+        </div>
+        <button id="more" class="icon-button" aria-label="Mais opções" data-icon="more"></button>
+        <button id="save" class="pill pill-primary">Salvar</button>
+      </header>
+
+      <div class="workspace">
         <div class="stage">
           <video id="video" playsinline muted preload="auto"></video>
-          <!-- Camada transparente onde ficam os desenhos -->
           <canvas id="overlay"></canvas>
+          <p id="tool-hint" class="stage-hint" hidden></p>
+          <button id="undo" class="stage-button" aria-label="Desfazer" data-icon="undo" hidden></button>
         </div>
 
-        <!-- Caixa para digitar texto ou a medida da calibração (no lugar do prompt do navegador) -->
-        <form id="ask-panel" class="ask" hidden>
-          <label id="ask-label" for="ask-input"></label>
-          <input id="ask-input" autocomplete="off" />
-          <button type="submit" class="button primary">OK</button>
-          <button type="button" id="ask-cancel" class="button">Cancelar</button>
-        </form>
+        <div class="panel">
+          <div class="readout">
+            <p class="frame-counter">
+              <span class="frame-label">Quadro</span>
+              <span id="frame-number">1</span>
+              <span class="frame-total">de <span id="frame-total">0</span></span>
+            </p>
+            <dl class="stats">
+              <div>
+                <dt>Tempo real</dt>
+                <dd id="time-label">0,000 s</dd>
+              </div>
+              <div>
+                <dt>Entre quadros</dt>
+                <dd id="interval-label">-</dd>
+              </div>
+            </dl>
+          </div>
 
-        <input id="seek" type="range" min="0" max="0" step="1" value="0" aria-label="Posição no vídeo" />
+          <input id="seek" type="range" min="0" max="0" step="1" value="0" aria-label="Posição no vídeo" />
 
-        <dl class="readout">
-          <div><dt>Quadro</dt><dd id="frame-label">0 / 0</dd></div>
-          <div><dt>Tempo real</dt><dd id="time-label">0,000 s</dd></div>
-          <div><dt>Entre quadros</dt><dd id="interval-label">-</dd></div>
-        </dl>
+          <div class="transport">
+            <button id="speed" class="pill" aria-label="Velocidade de reprodução">0,25x</button>
+            <button id="prev-frame" class="round-button" aria-label="Quadro anterior" data-icon="prev"></button>
+            <button id="play-pause" class="round-button play" aria-label="Tocar" data-icon="play"></button>
+            <button id="next-frame" class="round-button" aria-label="Próximo quadro" data-icon="next"></button>
+            <button id="fps-chip" class="pill" aria-label="fps de captura">240 fps</button>
+          </div>
 
-        <div class="controls">
-          <button id="prev-frame" class="button" aria-label="Quadro anterior">◀ 1</button>
-          <button id="play-pause" class="button primary">Tocar</button>
-          <button id="next-frame" class="button" aria-label="Próximo quadro">1 ▶</button>
+          <nav class="dock" aria-label="Ferramentas de desenho">
+            <button class="tool active" data-tool="none" aria-pressed="true"><span data-icon="move"></span>Navegar</button>
+            <button class="tool" data-tool="angle" aria-pressed="false"><span data-icon="angle"></span>Ângulo</button>
+            <button class="tool" data-tool="distance" aria-pressed="false"><span data-icon="distance"></span>Distância</button>
+            <button class="tool" data-tool="line" aria-pressed="false"><span data-icon="line"></span>Linha</button>
+            <button class="tool" data-tool="text" aria-pressed="false"><span data-icon="text"></span>Texto</button>
+            <button class="tool" data-tool="calibration" aria-pressed="false"><span data-icon="calibrate"></span>Calibrar</button>
+          </nav>
         </div>
+      </div>
+    </div>
 
-        <div class="settings">
-          <label>
-            Velocidade
-            <select id="speed">
-              <option value="1">1x</option>
-              <option value="0.5">0,5x</option>
-              <option value="0.25" selected>0,25x</option>
-              <option value="0.1">0,1x</option>
-            </select>
+    <!-- ===================== Painéis que sobem de baixo ===================== -->
+    <div id="sheet-backdrop" hidden></div>
+
+    <section id="sheet-fps" class="sheet" role="dialog" aria-labelledby="fps-title" hidden>
+      <h2 id="fps-title">Com quantos fps você gravou?</h2>
+      <p>O arquivo não guarda essa informação. É ela que define o tempo real entre um quadro e outro.</p>
+      <div class="choices" id="fps-choices">
+        <button data-fps="120">120<small>câmera lenta</small></button>
+        <button data-fps="240">240<small>super lenta</small></button>
+        <button data-fps="30">30<small>normal</small></button>
+        <button data-fps="60">60<small>normal</small></button>
+        <button data-fps="480">480<small>especial</small></button>
+        <button data-fps="960">960<small>especial</small></button>
+      </div>
+    </section>
+
+    <form id="sheet-ask" class="sheet" role="dialog" aria-labelledby="ask-label" hidden>
+      <h2 id="ask-label"></h2>
+      <div class="field">
+        <input id="ask-input" autocomplete="off" />
+        <span id="ask-suffix"></span>
+      </div>
+      <div class="sheet-actions">
+        <button type="button" id="ask-cancel" class="pill">Cancelar</button>
+        <button type="submit" class="pill pill-primary">Confirmar</button>
+      </div>
+    </form>
+
+    <section id="sheet-more" class="sheet" role="dialog" aria-label="Mais opções" hidden>
+      <ul class="list">
+        <li>
+          <label class="list-row">
+            <span class="row-icon" data-icon="layers"></span>
+            <span class="row-text"><strong>Mostrar desenhos em todos os quadros</strong></span>
+            <input type="checkbox" id="show-all" class="switch" />
           </label>
-
-          <label>
-            fps de captura
-            <select id="capture-fps">
-              <option value="30">30</option>
-              <option value="60">60</option>
-              <option value="120">120</option>
-              <option value="240" selected>240</option>
-              <option value="480">480</option>
-              <option value="960">960</option>
-            </select>
+        </li>
+        <li>
+          <button class="list-row" id="change-fps">
+            <span class="row-icon" data-icon="gauge"></span>
+            <span class="row-text"><strong>Mudar fps de captura</strong><span id="fps-status"></span></span>
+          </button>
+        </li>
+        <li>
+          <label class="list-row">
+            <span class="row-icon" data-icon="file"></span>
+            <span class="row-text"><strong>Abrir análise recebida</strong><span>Substitui os desenhos atuais</span></span>
+            <input class="analysis-input" type="file" accept=".json,application/json" hidden />
           </label>
-        </div>
+        </li>
+        <li>
+          <button class="list-row danger" id="clear-frame">
+            <span class="row-icon" data-icon="trash"></span>
+            <span class="row-text"><strong>Apagar desenhos deste quadro</strong></span>
+          </button>
+        </li>
+      </ul>
+    </section>
 
-        <div class="edit-actions">
-          <button id="undo" class="button">Desfazer</button>
-          <button id="clear-frame" class="button">Limpar quadro</button>
-          <label class="check"><input type="checkbox" id="show-all" /> Mostrar em todos os quadros</label>
-        </div>
-
-        <div class="edit-actions">
-          <button id="save-analysis" class="button">Salvar análise</button>
-          <label class="button">
-            Abrir análise
-            <input id="analysis-input" type="file" accept=".json,application/json" hidden />
-          </label>
-        </div>
-
-        <p class="hint" id="file-info"></p>
-        <p class="hint" id="save-info"></p>
-        <p class="hint">
-          O arquivo de câmera lenta guarda a taxa de reprodução (cerca de 30 fps), não a de
-          gravação. Confirme o fps de captura com que você gravou: é ele que define o tempo real.
-        </p>
-      </section>
-    </main>
+    <div id="toast" role="status" aria-live="polite" hidden></div>
 
     <script type="module" src="./src/main.js"></script>
   </body>
