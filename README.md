@@ -21,7 +21,12 @@ Análise de movimento em vídeo no celular, gratuita e de código aberto, para a
 2. Toca em **Salvar análise**, que baixa um arquivo `.analise.json`.
 3. Manda o vídeo e o `.analise.json` ao professor (WhatsApp, Drive, e-mail).
 4. O professor abre o mesmo endereço no PC e arrasta os dois arquivos para a página.
-5. No **modo avaliador** (em "Mais opções"), o professor comenta, dá nota e parecer e salva. O aluno abre o arquivo devolvido e vê a avaliação em **Marcações**.
+5. Na **Área do avaliador** (botão no fim da tela inicial, com senha), o professor abre o trabalho, comenta, dá nota e parecer e salva. O aluno abre o arquivo devolvido e vê a avaliação em **Marcações**.
+
+### Senha da área do avaliador
+- A senha fica no segredo `REVIEWER_PASSWORD` do repositório (Settings > Secrets and variables > Actions). Para trocar, mude o segredo e rode de novo a publicação (aba Actions). Quem já entrou precisa digitar a senha nova.
+- No PC de desenvolvimento, sem o segredo, a senha é `avaliador`.
+- É uma porta, não um cofre: como o site não tem servidor, quem entende de programação consegue contorná-la. Ela serve para separar a área do professor, e nenhum dado fica no site.
 
 Os vídeos nunca passam pelo site: tudo é aberto direto do aparelho de cada um.
 
